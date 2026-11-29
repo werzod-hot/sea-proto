@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="screen-orientation" content="landscape">
+<title>Steam Bridge (prototype D)</title>
+<style>
+  html,body{margin:0;height:100%;background:#0b1a24;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+  canvas{display:block;width:100vw;height:100vh}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// ===================== CONSTANTS (all tunable numbers) =====================
+const C = {
+  PX_PER_KM: 340,
+  ZOOM: 0.3,              // camera zoom: lower = more coast visible
+  // telegraph notches, index 0..5: full astern, half astern, stop, slow, half, full ahead
+  NOTCH_SPEED: [-45, -22, 0, 48, 88, 135],          // world px/s
+  NOTCH_COAL:  [0.9, 0.35, 0.02, 0.16, 0.48, 1.55],  // coal units per second
+  NOTCH_LABEL: ['FULL ASTERN', 'HALF ASTERN', 'STOP', 'SLOW AHEAD', 'HALF AHEAD', 'FULL AHEAD'],
+  NOTCH_HOLE:  ['FULL', 'HALF', 'STOP', 'SLOW', 'HALF', 'FULL'],
+  NOTCH_STEP_DEG: 17,     // spacing of the holes on the telegraph drum
+  COAL_START: 34,
+  ENGINE_DELAY: 1.3,      // s before the engine room answers
+  SPEED_RESPONSE: 0.32,   // inertia
+  SAIL_SPEED: 14,
+  TURN_MAX: 26,           // deg/s at full rudder
+  RUDDER_RETURN: 0.55,    // wheel drifts back to midships, share of full lock per second
+  WHEEL_LOCK: Math.PI * 1.5,
+  GUST_YAW: 5,            // deg/s of yaw from wind and swell: the course needs constant care
+  CURRENT: { x: -4, y: 2.5 },
+  WIND: { x: 7, y: -3 },
+  DOCK_RADIUS_KM: 0.5,
+  DOCK_MAX_SPEED: 52,
+  HULL_START: 100,
+  KNOTS_AT_FULL: 12,
+  GAME_MIN_PER_SEC: 1,
+  START_CLOCK_MIN: 6 * 60,
+  CORNER_R: 0.46,         // radius of the wheel and drum, share of screen height (only a quarter is visible)
+  HUD_ALPHA: 0.55,
+  LOG_LINES: 4,
+};
+
+// Gulf of Trieste, rough and compressed (km, x east, y south). Land is inside the polygon.
+const LAND_KM = [
+  [-12,-2],[-4,-2.5],[2,-2],[5,0],[9,2],[12.5,4.2],[15,6],[15.6,7.6],[15.2,8.6],[16.6,9.4],
+  [15.6,10.6],[14.6,11.6],[15.4,12.6],[13.6,13.4],[11.2,13.6],[8.4,13.4],[6.2,13.0],[5.2,14.2],
+  [5.0,20],[30,20],[30,-6],[-12,-6]
+];
+const PORTS = [
+  { name: 'Trieste',     x: 14.4, y: 6.4,  label: [15.6, 5.6] },
+  { name: 'Muggia',      x: 15.7, y: 9.6,  label: [16.8, 10.0] },
+  { name: 'Capodistria', x: 13.6, y: 12.9, label: [13.6, 14.1] },
+  { name: 'Isola',       x: 11.2, y: 13.1, label: [11.2, 14.3] },
+  { name: 'Pirano',      x: 6.5,  y: 12.6, label: [6.9, 13.9] },
+];
+const START = { x: 14.6, y: 6.9, heading: 245 };
+const DEST = 'Pirano';
+const COAL_MSGS = [
+  [0.5,  'Engine room: Kapitän, half the bunker is gone.'],
+  [0.25, 'Engine room: Coal for a short run only. Ease her down?'],
+  [0.1,  'Engine room: We are scraping the bunker floor!'],
+  [0,    'Engine room: Fires are out. Setting the auxiliary sail.'],
+];
+
+// ===================== SETUP =====================
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 3);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+addEventListener('resize', resize); resize();
+try { screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}); } catch (e) {}
+
+const K = C.PX_PER_KM;
+const LAND = LAND_KM.map(([x, y]) => [x * K, y * K]);
+PORTS.forEach(p => { p.px = p.x * K; p.py = p.y * K; });
+const dest = PORTS.find(p => p.name === DEST);
+const rad = d => d * Math.PI / 180;
+
+function inLand(x, y) {
+  let inside = false;
+  for (let i = 0, j = LAND.length - 1; i < LAND.length; j = i++) {
+    const [xi, yi] = LAND[i], [xj, yj] = LAND[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+// ===================== STATE =====================
+let S;
+function reset() {
+  S = {
+    state: 'title', t: 0,
+    x: START.x * K, y: START.y * K, h: START.heading, v: 0,
+    drum: drumForNotch(2), drumNotch: 2, ordered: 2, engine: 2, answerAt: -1,
+    coal: C.COAL_START, hull: C.HULL_START,
+    wheel: 0,
+    log: [], msgsDone: new Set(), passed: new Set(),
+    wake: [], smoke: [], shake: 0, lastScrape: -9, warnedFast: -9, smokeT: 0, wakeT: 0,
+  };
+  addLog('Moored at Trieste. Mail for ' + DEST + ' is aboard.');
+}
+function clock() {
+  const m = Math.floor(C.START_CLOCK_MIN + S.t * C.GAME_MIN_PER_SEC);
+  return String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+}
+function addLog(text, important) { S.log.unshift({ c: clock(), text, at: S.t, imp: !!important }); S.log.length = Math.min(S.log.length, 40); }
+
+// ===================== AUDIO =====================
+let AC = null, eng = null;
+function audio() {
+  if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+  try {
+    AC = new (window.AudioContext || window.webkitAudioContext)();
+    const o = AC.createOscillator(), f = AC.createBiquadFilter(), g = AC.createGain();
+    const lfo = AC.createOscillator(), lg = AC.createGain();
+    o.type = 'sawtooth'; o.frequency.value = 48; f.type = 'lowpass'; f.frequency.value = 180;
+    g.gain.value = 0; lfo.frequency.value = 1.5; lg.gain.value = 0;
+    lfo.connect(lg); lg.connect(g.gain); o.connect(f); f.connect(g); g.connect(AC.destination);
+    o.start(); lfo.start(); eng = { o, g, lfo, lg };
+  } catch (e) { AC = null; }
+}
+function tone(freq, vol, dur, delay = 0, type = 'sine') {
+  if (!AC) return;
+  const o = AC.createOscillator(), g = AC.createGain(), t0 = AC.currentTime + delay;
+  o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+  o.connect(g); g.connect(AC.destination); o.start(t0); o.stop(t0 + dur + 0.05);
+}
+function bell(vol = 0.22) { tone(1320, vol, 0.6); tone(1320, vol, 0.6, 0.18); }
+function click() { tone(2400, 0.08, 0.04, 0, 'square'); }
+function thud() {
+  if (!AC) return;
+  const n = AC.createBufferSource(), b = AC.createBuffer(1, AC.sampleRate * 0.4, AC.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+  const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 300;
+  const g = AC.createGain(); g.gain.value = 0.6;
+  n.buffer = b; n.connect(f); f.connect(g); g.connect(AC.destination); n.start();
+}
+function vibrate(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
+
+// ===================== CORNER CONTROLS =====================
+// Telegraph drum: centre at the bottom-left corner, a quarter is visible. The lever is fixed and
+// points up-right (-45 deg); the player spins the drum, the hole under the lever is the order.
+// Wheel: centre at the bottom-right corner, a quarter is visible.
+const POINTER = -45;                                 // deg, screen angle of the fixed lever
+function R() { return Math.min(H * C.CORNER_R, W * 0.3); }
+function drumForNotch(i) { return -i * C.NOTCH_STEP_DEG; } // drum rotation that puts hole i under the lever
+function holeAngle(i, drum) { return POINTER + i * C.NOTCH_STEP_DEG + drum + 0 * 0 - 0 + (0); }
+function notchAtDrum(drum) { return Math.max(0, Math.min(5, Math.round(-drum / C.NOTCH_STEP_DEG))); }
+function order(i) {
+  if (i === S.ordered) return;
+  S.ordered = i; S.answerAt = S.t + C.ENGINE_DELAY; bell(); vibrate(20);
+  addLog('Telegraph: ' + C.NOTCH_LABEL[i]);
+}
+
+const ptrs = new Map();
+const keys = {};
+cv.addEventListener('pointerdown', e => {
+  audio();
+  if (H > W) return;
+  if (S.state !== 'sail') { if (S.state !== 'title') reset(); S.state = 'sail'; addLog('Cast off. Course for ' + DEST + '.'); return; }
+  const r = R(), x = e.clientX, y = e.clientY;
+  if (Math.hypot(x, y - H) < r + 30) ptrs.set(e.pointerId, { kind: 'drum', last: Math.atan2(y - H, x) });
+  else if (Math.hypot(x - W, y - H) < r + 30) ptrs.set(e.pointerId, { kind: 'wheel', last: Math.atan2(y - H, x - W) });
+  else return;
+  try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+});
+cv.addEventListener('pointermove', e => {
+  const p = ptrs.get(e.pointerId); if (!p) return;
+  const cx = p.kind === 'drum' ? 0 : W;
+  const a = Math.atan2(e.clientY - H, e.clientX - cx);
+  let d = a - p.last; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; p.last = a;
+  if (p.kind === 'wheel') S.wheel = Math.max(-C.WHEEL_LOCK, Math.min(C.WHEEL_LOCK, S.wheel + d));
+  else {
+    S.drum = Math.max(drumForNotch(5) - 6, Math.min(drumForNotch(0) + 6, S.drum + d * 180 / Math.PI));
+    const n = notchAtDrum(S.drum); if (n !== S.drumNotch) { S.drumNotch = n; click(); vibrate(8); }
+  }
+});
+function up(e) {
+  const p = ptrs.get(e.pointerId); ptrs.delete(e.pointerId);
+  if (p && p.kind === 'drum') order(notchAtDrum(S.drum));
+}
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+addEventListener('keydown', e => {
+  keys[e.key] = true; audio();
+  if (S.state !== 'sail') { if (e.key === ' ' || e.key === 'Enter') { if (S.state !== 'title') reset(); S.state = 'sail'; } return; }
+  if (e.key === 'w' || e.key === 's') {
+    const n = Math.max(0, Math.min(5, S.drumNotch + (e.key === 'w' ? 1 : -1)));
+    S.drumNotch = n; click(); order(n);
+  }
+});
+addEventListener('keyup', e => { keys[e.key] = false; });
+
+// ===================== UPDATE =====================
+function update(dt) {
+  if (S.state !== 'sail') return;
+  S.t += dt;
+  if (S.answerAt >= 0 && S.t >= S.answerAt) {
+    S.engine = S.ordered; S.answerAt = -1; bell(0.1);
+    addLog('Engine room answers: ' + C.NOTCH_LABEL[S.engine]);
+  }
+  const drumHeld = [...ptrs.values()].some(p => p.kind === 'drum');
+  if (!drumHeld) { const tgt = drumForNotch(S.drumNotch); S.drum += (tgt - S.drum) * Math.min(1, dt * 12); }
+  const wheelHeld = [...ptrs.values()].some(p => p.kind === 'wheel') || keys.a || keys.d;
+  if (keys.a) S.wheel = Math.max(-C.WHEEL_LOCK, S.wheel - 4 * dt);
+  if (keys.d) S.wheel = Math.min(C.WHEEL_LOCK, S.wheel + 4 * dt);
+  if (!wheelHeld) { const r = C.RUDDER_RETURN * C.WHEEL_LOCK * dt; S.wheel = Math.abs(S.wheel) <= r ? 0 : S.wheel - Math.sign(S.wheel) * r; }
+  const rudder = S.wheel / C.WHEEL_LOCK;
+  let target;
+  if (S.coal > 0) { target = C.NOTCH_SPEED[S.engine]; S.coal = Math.max(0, S.coal - C.NOTCH_COAL[S.engine] * dt); }
+  else target = S.engine > 2 ? C.SAIL_SPEED : 0;
+  S.v += (target - S.v) * (1 - Math.exp(-C.SPEED_RESPONSE * dt));
+  const frac = S.coal / C.COAL_START;
+  for (const [th, txt] of COAL_MSGS) if (frac <= th && !S.msgsDone.has(th)) { S.msgsDone.add(th); addLog(txt, true); vibrate(40); }
+  const eff = Math.max(-1, Math.min(1, S.v / 60));
+  const gust = (Math.sin(S.t * 0.27) * 0.6 + Math.sin(S.t * 0.83 + 2) * 0.4) * C.GUST_YAW * Math.max(0.3, Math.min(1, Math.abs(S.v) / 40));
+  S.h = (S.h + (rudder * C.TURN_MAX * eff + gust) * dt + 360) % 360;
+  const dx = Math.sin(rad(S.h)), dy = -Math.cos(rad(S.h));
+  const nx = S.x + (dx * S.v + C.CURRENT.x) * dt, ny = S.y + (dy * S.v + C.CURRENT.y) * dt;
+  const bow = S.v >= 0 ? 70 : -60;
+  if (inLand(nx + dx * bow, ny + dy * bow) || inLand(nx, ny)) {
+    const sp = Math.abs(S.v);
+    if (S.t - S.lastScrape > 1.2 && sp > 6) {
+      S.hull = Math.max(0, S.hull - (2 + sp * 0.12)); S.lastScrape = S.t;
+      S.shake = 0.4; thud(); vibrate([60, 40, 90]);
+      addLog('Bosun: We touched the bottom! Hull ' + Math.round(S.hull) + '%.', true);
+    }
+    S.v = -S.v * 0.2;
+    if (S.hull <= 0) { S.state = 'wrecked'; addLog('She is holed and settling. Abandon ship.', true); }
+  } else { S.x = nx; S.y = ny; }
+  S.shake = Math.max(0, S.shake - dt);
+  for (const p of PORTS) {
+    const d = Math.hypot(p.px - S.x, p.py - S.y);
+    if (p === dest) {
+      if (d < C.DOCK_RADIUS_KM * K) {
+        if (Math.abs(S.v) <= C.DOCK_MAX_SPEED) { S.state = 'moored'; S.v = 0; bell(0.25); addLog('Moored at ' + DEST + '. Coal left ' + S.coal.toFixed(1) + '.', true); }
+        else if (S.t - S.warnedFast > 4) { S.warnedFast = S.t; addLog('Harbourmaster: Too fast! Slow her down to moor.', true); }
+      }
+    } else if (p.name !== 'Trieste' && d < 1.1 * K && !S.passed.has(p.name)) { S.passed.add(p.name); addLog('Passing ' + p.name + '.'); }
+  }
+  S.smokeT -= dt;
+  if (S.coal > 0 && S.smokeT <= 0) {
+    S.smokeT = 0.12 - 0.07 * Math.min(1, Math.abs(S.v) / 135);
+    S.smoke.push({ x: S.x + dx * 9, y: S.y + dy * 9, a: 0, r: 3 + Math.random() * 2, dark: C.NOTCH_COAL[S.engine] });
+  }
+  S.smoke.forEach(s => { s.a += dt; s.x += (C.WIND.x + (Math.random() - 0.5) * 6) * dt; s.y += (C.WIND.y + (Math.random() - 0.5) * 6) * dt; s.r += 5 * dt; });
+  S.smoke = S.smoke.filter(s => s.a < 3.2);
+  S.wakeT -= dt;
+  if (Math.abs(S.v) > 6 && S.wakeT <= 0) { S.wakeT = 0.06; S.wake.push({ x: S.x - dx * 62, y: S.y - dy * 62, a: 0 }); }
+  S.wake.forEach(w => w.a += dt); S.wake = S.wake.filter(w => w.a < 2.5);
+  if (eng) {
+    const sp = Math.abs(S.v) / 135, on = S.coal > 0 && S.engine !== 2 ? 1 : 0.25;
+    eng.g.gain.value = 0.03 + 0.05 * sp * on; eng.lg.gain.value = 0.025 * on;
+    eng.lfo.frequency.value = 1 + 4 * sp; eng.o.frequency.value = 40 + 25 * sp;
+  }
+}
+
+// ===================== DRAW =====================
+function world(sx, sy) { ctx.translate(W / 2 + sx, H / 2 + sy); ctx.scale(C.ZOOM, C.ZOOM); ctx.translate(-S.x, -S.y); }
+function draw() {
+  const sx = S.shake > 0 ? (Math.random() - 0.5) * 8 * S.shake : 0, sy = S.shake > 0 ? (Math.random() - 0.5) * 8 * S.shake : 0;
+  // sea fills the whole screen
+  const g = ctx.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, Math.max(W, H) * 0.75);
+  g.addColorStop(0, '#1f5468'); g.addColorStop(1, '#0f3141');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1.2;
+  const step = 64, wox = W / 2 - S.x * C.ZOOM, woy = H / 2 - S.y * C.ZOOM, x0 = Math.floor(-wox / step) - 1, y0 = Math.floor(-woy / step) - 1;
+  for (let i = x0; i < x0 + W / step + 3; i++) for (let j = y0; j < y0 + H / step + 3; j++) {
+    const ph = Math.sin(S.t * 1.3 + i * 0.7 + j * 1.1);
+    const wx = i * step + ((j % 2) * step / 2) + wox, wy = j * step + woy + ph * 3;
+    ctx.beginPath(); ctx.moveTo(wx - 7, wy); ctx.quadraticCurveTo(wx, wy - 4, wx + 7, wy); ctx.stroke();
+  }
+  ctx.save(); world(sx, sy);
+  ctx.beginPath(); LAND.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(120,185,180,0.35)'; ctx.lineWidth = 34 / C.ZOOM; ctx.stroke();
+  ctx.strokeStyle = 'rgba(160,210,190,0.35)'; ctx.lineWidth = 14 / C.ZOOM; ctx.stroke();
+  ctx.fillStyle = '#b5a275'; ctx.fill();
+  ctx.strokeStyle = '#6f5d3b'; ctx.lineWidth = 2 / C.ZOOM; ctx.stroke();
+  S.wake.forEach(w => { ctx.fillStyle = 'rgba(230,245,245,' + (0.35 * (1 - w.a / 2.5)) + ')'; ctx.beginPath(); ctx.arc(w.x, w.y, (3 + w.a * 5) / C.ZOOM * 0.6, 0, 7); ctx.fill(); });
+  ctx.textAlign = 'center';
+  PORTS.forEach(p => {
+    ctx.fillStyle = p === dest ? '#f2d27a' : '#e8dcc0';
+    ctx.beginPath(); ctx.arc(p.px, p.py, (p === dest ? 7 : 5) / C.ZOOM, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#3a2c16'; ctx.lineWidth = 1.5 / C.ZOOM; ctx.stroke();
+    ctx.font = (p === dest ? 'bold ' : '') + Math.round(15 / C.ZOOM) + 'px Georgia, serif'; ctx.fillStyle = '#3a2c16';
+    ctx.fillText(p.name.toUpperCase(), p.label[0] * K, p.label[1] * K);
+  });
+  ctx.restore();
+  // ship, always in the centre of the screen
+  ctx.save(); ctx.translate(W / 2 + sx, H / 2 + sy); ctx.rotate(rad(S.h)); ctx.scale(1.35, 1.35);
+  ctx.fillStyle = 'rgba(0,0,0,0.25)'; hull(3, 4);
+  ctx.fillStyle = '#2b2b2b'; hull(0, 0);
+  ctx.fillStyle = '#d9cfb6'; ctx.fillRect(-4.5, -6, 9, 14);
+  ctx.fillStyle = '#a33a2a'; ctx.beginPath(); ctx.arc(0, -3, 3.2, 0, 7); ctx.fill();
+  ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(0, -3, 1.6, 0, 7); ctx.fill();
+  ctx.restore();
+  ctx.save(); world(sx, sy);
+  S.smoke.forEach(s => { const a = 0.45 * (1 - s.a / 3.2) * (0.5 + s.dark * 0.4); ctx.fillStyle = 'rgba(40,40,40,' + a + ')'; ctx.beginPath(); ctx.arc(s.x, s.y, s.r / C.ZOOM * 0.6, 0, 7); ctx.fill(); });
+  ctx.restore();
+  destArrow();
+  gauges(); drumCtl(); wheelCtl(); logBook();
+  if (S.state !== 'sail') overlay();
+  if (H > W) rotateHint();
+}
+function hull(ox, oy) {
+  ctx.beginPath(); ctx.moveTo(ox, oy - 24); ctx.quadraticCurveTo(ox + 9, oy - 12, ox + 8, oy + 14);
+  ctx.lineTo(ox + 6, oy + 20); ctx.lineTo(ox - 6, oy + 20); ctx.lineTo(ox - 8, oy + 14);
+  ctx.quadraticCurveTo(ox - 9, oy - 12, ox, oy - 24); ctx.fill();
+}
+function destArrow() {
+  const dx = dest.px - S.x, dy = dest.py - S.y, d = Math.hypot(dx, dy);
+  const vx = W / 2 + dx * C.ZOOM, vy = H / 2 + dy * C.ZOOM;
+  if (vx > 30 && vx < W - 30 && vy > 40 && vy < H - 40) return;
+  const a = Math.atan2(dy, dx), rx = W / 2 - 60, ry = H / 2 - 50;
+  const px = W / 2 + Math.cos(a) * rx, py = Math.min(H / 2 + Math.sin(a) * ry, H - R() - 16);
+  ctx.save(); ctx.translate(px, py); ctx.rotate(a); ctx.globalAlpha = 0.85;
+  ctx.fillStyle = '#f2d27a'; ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-6, -7); ctx.lineTo(-6, 7); ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = 'rgba(242,210,122,0.9)'; ctx.font = 'italic 12px Georgia, serif'; ctx.textAlign = 'center';
+  ctx.fillText(DEST + ', ' + (d / K).toFixed(1) + ' km', px - Math.cos(a) * 40, py - Math.sin(a) * 22 + 4);
+}
+// small translucent brass dials across the top edge
+function dial(x, y, r, label, val, max, txt, compass) {
+  ctx.fillStyle = 'rgba(239,229,200,0.85)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#b8913f'; ctx.lineWidth = 2; ctx.stroke();
+  const a = compass ? rad(val) : rad(-120 + 240 * Math.max(0, Math.min(1, val / max)));
+  ctx.strokeStyle = compass ? '#7a1f12' : '#222'; ctx.lineWidth = 1.8;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.sin(a) * (r - 4), y - Math.cos(a) * (r - 4)); ctx.stroke();
+  if (compass) { ctx.fillStyle = '#7a1f12'; ctx.font = 'bold 7px Georgia'; ctx.textAlign = 'center'; ctx.fillText('N', x, y - r + 8); }
+  ctx.fillStyle = '#f3e6bf'; ctx.font = '9px Georgia, serif'; ctx.textAlign = 'center';
+  ctx.fillText(label + ' ' + txt, x, y + r + 10);
+}
+function gauges() {
+  ctx.save(); ctx.globalAlpha = C.HUD_ALPHA;
+  const r = 13, y = 18, gap = 64, x0 = W / 2 - gap * 1.5;
+  dial(x0, y, r, 'HDG', S.h, 360, String(Math.round(S.h)).padStart(3, '0') + '°', true);
+  dial(x0 + gap, y, r, 'COAL', S.coal, C.COAL_START, S.coal.toFixed(0), false);
+  dial(x0 + gap * 2, y, r, 'KN', Math.abs(S.v), 135, (Math.abs(S.v) / 135 * C.KNOTS_AT_FULL).toFixed(1), false);
+  dial(x0 + gap * 3, y, r, 'HULL', S.hull, 100, Math.round(S.hull) + '%', false);
+  ctx.restore();
+}
+function drumCtl() {
+  const r = R(), cx = 0, cy = H;
+  ctx.save(); ctx.translate(cx, cy);
+  // drum disc
+  const g = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r);
+  g.addColorStop(0, '#3a2a18'); g.addColorStop(0.85, '#2a1d12'); g.addColorStop(1, '#a8843f');
+  ctx.fillStyle = g; ctx.globalAlpha = 0.92; ctx.beginPath(); ctx.arc(0, 0, r, -Math.PI / 2, 0); ctx.lineTo(0, 0); ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = '#c9a24e'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, r, -Math.PI / 2 - 0.3, 0.3); ctx.stroke();
+  // holes, like a rotary phone dial
+  const hr = Math.max(13, r * 0.11), rr = r - hr - 8;
+  for (let i = 0; i < 6; i++) {
+    const a = rad(POINTER + i * C.NOTCH_STEP_DEG + S.drum);
+    const x = Math.cos(a) * rr, y = Math.sin(a) * rr;
+    ctx.fillStyle = '#120c07'; ctx.beginPath(); ctx.arc(x, y, hr, 0, 7); ctx.fill();
+    ctx.strokeStyle = i === S.engine ? '#c0392b' : '#6b5a3a'; ctx.lineWidth = i === S.engine ? 2.5 : 1.2; ctx.stroke();
+    ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2);
+    ctx.fillStyle = i > 2 ? '#f2d27a' : i < 2 ? '#e39a86' : '#eee';
+    ctx.font = 'bold ' + Math.round(hr * 0.55) + 'px Georgia, serif'; ctx.textAlign = 'center';
+    ctx.fillText(C.NOTCH_HOLE[i], 0, hr * 0.2);
+    ctx.font = Math.round(hr * 0.42) + 'px Georgia, serif';
+    if (i !== 2) ctx.fillText(i > 2 ? 'AHEAD' : 'ASTERN', 0, hr * 0.75);
+    ctx.restore();
+  }
+  // fixed lever from the corner, pointing at the order position
+  const la = rad(POINTER);
+  ctx.strokeStyle = '#d8b25a'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(la) * (rr - hr - 4), Math.sin(la) * (rr - hr - 4)); ctx.stroke();
+  ctx.strokeStyle = '#d8b25a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(Math.cos(la) * rr, Math.sin(la) * rr, hr + 4, 0, 7); ctx.stroke();
+  const hub = ctx.createRadialGradient(-6, -6, 2, 0, 0, r * 0.2); hub.addColorStop(0, '#fff1b8'); hub.addColorStop(1, '#8a6a28');
+  ctx.fillStyle = hub; ctx.beginPath(); ctx.arc(0, 0, r * 0.2, -Math.PI / 2, 0); ctx.lineTo(0, 0); ctx.fill();
+  ctx.restore();
+}
+function wheelCtl() {
+  const r = R() * 0.86;
+  ctx.save(); ctx.translate(W, H); ctx.rotate(S.wheel);
+  ctx.strokeStyle = '#7a4e25'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * (r + 22), Math.sin(a) * (r + 22)); ctx.stroke();
+    ctx.fillStyle = '#8b5a2b'; ctx.beginPath(); ctx.arc(Math.cos(a) * (r + 22), Math.sin(a) * (r + 22), 8, 0, 7); ctx.fill();
+  }
+  ctx.strokeStyle = '#8b5a2b'; ctx.lineWidth = 13; ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.stroke();
+  ctx.strokeStyle = '#b07a3e'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = '#b8913f'; ctx.beginPath(); ctx.arc(0, 0, r * 0.18, 0, 7); ctx.fill();
+  // king spoke marker: midships when it points straight up-left at 225 deg
+  ctx.fillStyle = '#f2d27a'; const km = rad(225); ctx.beginPath(); ctx.arc(Math.cos(km) * (r + 22), Math.sin(km) * (r + 22), 5, 0, 7); ctx.fill();
+  ctx.restore();
+}
+function logBook() {
+  const r = R(), x0 = r + 14, x1 = W - R() * 0.86 - 34, w = x1 - x0;
+  if (w < 120) return;
+  const lh = 13, h = C.LOG_LINES * lh + 14, y = H - h - 6;
+  ctx.save();
+  const g = ctx.createLinearGradient(0, y, 0, y + h);
+  g.addColorStop(0, 'rgba(233,223,196,0)'); g.addColorStop(0.35, 'rgba(233,223,196,0.55)'); g.addColorStop(1, 'rgba(233,223,196,0.75)');
+  ctx.fillStyle = g; ctx.fillRect(x0, y, w, h);
+  ctx.strokeStyle = 'rgba(168,132,63,0.7)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x0 + 10, y + h - 3); ctx.lineTo(x1 - 10, y + h - 3); ctx.stroke();
+  ctx.beginPath(); ctx.rect(x0, y, w, h); ctx.clip();
+  ctx.textAlign = 'left';
+  S.log.slice(0, C.LOG_LINES).forEach((e, i) => {
+    const fresh = Math.min(1, (S.t - e.at) * 3);
+    const ly = y + h - 8 - i * lh;
+    ctx.globalAlpha = (1 - i * 0.22) * (i === 0 ? fresh : 1);
+    ctx.fillStyle = e.imp ? '#6e1d12' : '#3b2d17';
+    ctx.font = (i === 0 ? '' : '') + 'italic ' + (e.imp ? 'bold ' : '') + '11px Georgia, serif';
+    let t = e.c + '   ' + e.text;
+    while (ctx.measureText(t).width > w - 20 && t.length > 10) t = t.slice(0, -2);
+    ctx.fillText(t, x0 + 10, ly);
+  });
+  ctx.restore();
+}
+function wrap(text, maxW) {
+  const words = text.split(' '), lines = []; let cur = '';
+  words.forEach(w => { const t = cur ? cur + ' ' + w : w; if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; });
+  if (cur) lines.push(cur); return lines;
+}
+function paper(text, size) {
+  const w = Math.min(W - 60, 420);
+  ctx.font = size + 'px Georgia, serif';
+  const lines = text.split('\n').flatMap(t => t ? wrap(t, w - 28) : ['']), h = lines.length * (size + 4) + 24;
+  ctx.save(); ctx.translate(W / 2, Math.max(10, H / 2 - h / 2 - 20)); ctx.rotate(-0.01);
+  ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(-w / 2 + 3, 3, w, h);
+  ctx.fillStyle = '#efe4c6'; ctx.fillRect(-w / 2, 0, w, h);
+  ctx.strokeStyle = '#a8843f'; ctx.lineWidth = 1; ctx.strokeRect(-w / 2 + 5, 5, w - 10, h - 10);
+  ctx.fillStyle = '#33260f'; ctx.textAlign = 'center';
+  lines.forEach((s, i) => ctx.fillText(s, 0, 16 + size * 0.8 + i * (size + 4)));
+  ctx.restore();
+}
+function overlay() {
+  ctx.fillStyle = 'rgba(5,15,20,0.4)'; ctx.fillRect(0, 0, W, H);
+  if (S.state === 'title') paper('TRIESTE, 1869\nCarry the mail to ' + DEST + ' before the coal runs out.\n\nLeft corner: spin the telegraph drum. Set it and leave it.\nRight corner: the wheel. The sea keeps pushing her off course.\n\nTap to cast off', 14);
+  if (S.state === 'moored') paper('MOORED AT ' + DEST.toUpperCase() + ', ' + clock() + '\nCoal left: ' + S.coal.toFixed(1) + ' of ' + C.COAL_START + '. Hull: ' + Math.round(S.hull) + '%.\n' + (S.coal > C.COAL_START * 0.3 ? 'The chief engineer nods.' : S.coal > 0 ? 'Close. The stokers are black to the eyes.' : 'You came in under sail. The harbourmaster laughs.') + '\n\nTap to sail again', 14);
+  if (S.state === 'wrecked') paper('WRECKED\nShe is holed on the rocks. The mail is lost.\n\nTap to try again', 14);
+}
+function rotateHint() { ctx.fillStyle = 'rgba(5,15,20,0.85)'; ctx.fillRect(0, 0, W, H); paper('Turn your phone sideways', 16); }
+
+// ===================== LOOP =====================
+reset();
+let last = performance.now();
+function frame(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; update(dt); draw(); requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+window.DBG = { get S() { return S; }, C };
+</script>
+</body>
+</html>
