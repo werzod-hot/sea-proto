@@ -7,7 +7,7 @@
 <title>Steam Bridge (prototype D)</title>
 <style>
   html,body{margin:0;height:100%;background:#0b1a24;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
-  canvas{display:block;width:100vw;height:100vh}
+  canvas{display:block;position:fixed;left:0;top:0}
 </style>
 </head>
 <body>
@@ -28,8 +28,9 @@ const C = {
   SPEED_RESPONSE: 0.32,   // inertia
   SAIL_SPEED: 14,
   TURN_MAX: 26,           // deg/s at full rudder
-  RUDDER_RETURN: 0.55,    // wheel drifts back to midships, share of full lock per second
   WHEEL_LOCK: Math.PI * 1.5,
+  WHEEL_RESET_SPEED: 7,   // rad/s when a double tap brings the wheel back to midships
+  DOUBLE_TAP_MS: 320,
   GUST_YAW: 5,            // deg/s of yaw from wind and swell: the course needs constant care
   CURRENT: { x: -4, y: 2.5 },
   WIND: { x: 7, y: -3 },
@@ -73,10 +74,20 @@ function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 3);
   W = innerWidth; H = innerHeight;
   cv.width = W * DPR; cv.height = H * DPR;
+  cv.style.width = W + 'px'; cv.style.height = H + 'px';
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 }
 addEventListener('resize', resize); resize();
-try { screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}); } catch (e) {}
+if (window.visualViewport) visualViewport.addEventListener('resize', resize);
+// Chrome on Android: fullscreen hides the address bar; it needs a real tap (pointerup/touchend)
+function fullscreen() {
+  const d = document, el = d.documentElement;
+  if (d.fullscreenElement || d.webkitFullscreenElement) return;
+  const f = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!f) return;
+  try { const pr = f.call(el, { navigationUI: 'hide' }); pr && pr.then(lockLandscape).catch(() => {}); } catch (e) {}
+}
+function lockLandscape() { try { screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} }
 
 const K = C.PX_PER_KM;
 const LAND = LAND_KM.map(([x, y]) => [x * K, y * K]);
@@ -101,7 +112,7 @@ function reset() {
     x: START.x * K, y: START.y * K, h: START.heading, v: 0,
     drum: drumForNotch(2), drumNotch: 2, ordered: 2, engine: 2, answerAt: -1,
     coal: C.COAL_START, hull: C.HULL_START,
-    wheel: 0,
+    wheel: 0, wheelReset: false, lastWheelTap: -1,
     log: [], msgsDone: new Set(), passed: new Set(),
     wake: [], smoke: [], shake: 0, lastScrape: -9, warnedFast: -9, smokeT: 0, wakeT: 0,
   };
@@ -168,7 +179,12 @@ cv.addEventListener('pointerdown', e => {
   if (S.state !== 'sail') { if (S.state !== 'title') reset(); S.state = 'sail'; addLog('Cast off. Course for ' + DEST + '.'); return; }
   const r = R(), x = e.clientX, y = e.clientY;
   if (Math.hypot(x, y - H) < r + 30) ptrs.set(e.pointerId, { kind: 'drum', last: Math.atan2(y - H, x) });
-  else if (Math.hypot(x - W, y - H) < r + 30) ptrs.set(e.pointerId, { kind: 'wheel', last: Math.atan2(y - H, x - W) });
+  else if (Math.hypot(x - W, y - H) < r + 30) {
+    const now = performance.now();
+    if (now - S.lastWheelTap < C.DOUBLE_TAP_MS) { S.wheelReset = true; S.lastWheelTap = -1; click(); vibrate(15); addLog('Helmsman: Midships.'); }
+    else { S.lastWheelTap = now; S.wheelReset = false; }
+    ptrs.set(e.pointerId, { kind: 'wheel', last: Math.atan2(y - H, x - W), moved: 0 });
+  }
   else return;
   try { cv.setPointerCapture(e.pointerId); } catch (_) {}
 });
@@ -177,7 +193,10 @@ cv.addEventListener('pointermove', e => {
   const cx = p.kind === 'drum' ? 0 : W;
   const a = Math.atan2(e.clientY - H, e.clientX - cx);
   let d = a - p.last; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; p.last = a;
-  if (p.kind === 'wheel') S.wheel = Math.max(-C.WHEEL_LOCK, Math.min(C.WHEEL_LOCK, S.wheel + d));
+  if (p.kind === 'wheel') {
+    p.moved += Math.abs(d); if (p.moved > 0.15) { S.wheelReset = false; S.lastWheelTap = -1; }
+    S.wheel = Math.max(-C.WHEEL_LOCK, Math.min(C.WHEEL_LOCK, S.wheel + d));
+  }
   else {
     S.drum = Math.max(drumForNotch(5) - 6, Math.min(drumForNotch(0) + 6, S.drum + d * 180 / Math.PI));
     const n = notchAtDrum(S.drum); if (n !== S.drumNotch) { S.drumNotch = n; click(); vibrate(8); }
@@ -188,6 +207,9 @@ function up(e) {
   if (p && p.kind === 'drum') order(notchAtDrum(S.drum));
 }
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+// on phones only pointerup/touchend count as a user gesture, so sound and fullscreen start here
+function gesture() { audio(); fullscreen(); }
+cv.addEventListener('pointerup', gesture); addEventListener('touchend', gesture, { passive: true }); addEventListener('click', gesture);
 addEventListener('keydown', e => {
   keys[e.key] = true; audio();
   if (S.state !== 'sail') { if (e.key === ' ' || e.key === 'Enter') { if (S.state !== 'title') reset(); S.state = 'sail'; } return; }
@@ -208,10 +230,11 @@ function update(dt) {
   }
   const drumHeld = [...ptrs.values()].some(p => p.kind === 'drum');
   if (!drumHeld) { const tgt = drumForNotch(S.drumNotch); S.drum += (tgt - S.drum) * Math.min(1, dt * 12); }
-  const wheelHeld = [...ptrs.values()].some(p => p.kind === 'wheel') || keys.a || keys.d;
   if (keys.a) S.wheel = Math.max(-C.WHEEL_LOCK, S.wheel - 4 * dt);
   if (keys.d) S.wheel = Math.min(C.WHEEL_LOCK, S.wheel + 4 * dt);
-  if (!wheelHeld) { const r = C.RUDDER_RETURN * C.WHEEL_LOCK * dt; S.wheel = Math.abs(S.wheel) <= r ? 0 : S.wheel - Math.sign(S.wheel) * r; }
+  if (keys.a || keys.d) S.wheelReset = false;
+  // the wheel stays where it was left; a double tap sends it back to midships
+  if (S.wheelReset) { const r = C.WHEEL_RESET_SPEED * dt; if (Math.abs(S.wheel) <= r) { S.wheel = 0; S.wheelReset = false; } else S.wheel -= Math.sign(S.wheel) * r; }
   const rudder = S.wheel / C.WHEEL_LOCK;
   let target;
   if (S.coal > 0) { target = C.NOTCH_SPEED[S.engine]; S.coal = Math.max(0, S.coal - C.NOTCH_COAL[S.engine] * dt); }
@@ -328,6 +351,28 @@ function destArrow() {
   ctx.fillText(DEST + ', ' + (d / K).toFixed(1) + ' km', px - Math.cos(a) * 40, py - Math.sin(a) * 22 + 4);
 }
 // small translucent brass dials across the top edge
+function compassDial(x, y, r, h) {
+  ctx.fillStyle = 'rgba(239,229,200,0.9)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#b8913f'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rad(-h));   // the card turns against the ship
+  for (let i = 0; i < 16; i++) {
+    const a = i * Math.PI / 8, l = i % 4 === 0 ? 5 : i % 2 === 0 ? 3.5 : 2;
+    ctx.strokeStyle = '#3b2d17'; ctx.lineWidth = i % 4 === 0 ? 1.4 : 0.8;
+    ctx.beginPath(); ctx.moveTo(Math.sin(a) * (r - 1.5), -Math.cos(a) * (r - 1.5)); ctx.lineTo(Math.sin(a) * (r - 1.5 - l), -Math.cos(a) * (r - 1.5 - l)); ctx.stroke();
+  }
+  ctx.fillStyle = '#7a1f12'; ctx.beginPath(); ctx.moveTo(0, -r + 7); ctx.lineTo(3, 0); ctx.lineTo(-3, 0); ctx.fill();
+  ctx.fillStyle = '#3b2d17'; ctx.beginPath(); ctx.moveTo(0, r - 7); ctx.lineTo(3, 0); ctx.lineTo(-3, 0); ctx.fill();
+  ctx.font = 'bold 8px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  [['N', 0, '#7a1f12'], ['E', 90, '#3b2d17'], ['S', 180, '#3b2d17'], ['W', 270, '#3b2d17']].forEach(([t, d, c]) => {
+    const a = rad(d), q = r + 7;
+    ctx.save(); ctx.translate(Math.sin(a) * q, -Math.cos(a) * q); ctx.rotate(rad(h)); ctx.fillStyle = c; ctx.fillText(t, 0, 0); ctx.restore();
+  });
+  ctx.restore(); ctx.textBaseline = 'alphabetic';
+  // fixed lubber line: the ship's head is always at the top of the dial
+  ctx.fillStyle = '#f2d27a'; ctx.beginPath(); ctx.moveTo(x, y - r + 3); ctx.lineTo(x - 3.5, y - r - 4); ctx.lineTo(x + 3.5, y - r - 4); ctx.fill();
+  ctx.fillStyle = '#f3e6bf'; ctx.font = '9px Georgia, serif'; ctx.textAlign = 'center';
+  ctx.fillText('HDG ' + String(Math.round(h) % 360).padStart(3, '0') + '°', x, y + r + 18);
+}
 function dial(x, y, r, label, val, max, txt, compass) {
   ctx.fillStyle = 'rgba(239,229,200,0.85)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
   ctx.strokeStyle = '#b8913f'; ctx.lineWidth = 2; ctx.stroke();
@@ -340,8 +385,8 @@ function dial(x, y, r, label, val, max, txt, compass) {
 }
 function gauges() {
   ctx.save(); ctx.globalAlpha = C.HUD_ALPHA;
-  const r = 13, y = 18, gap = 64, x0 = W / 2 - gap * 1.5;
-  dial(x0, y, r, 'HDG', S.h, 360, String(Math.round(S.h)).padStart(3, '0') + '°', true);
+  const r = 13, y = 22, gap = 64, x0 = W / 2 - gap * 1.5;
+  ctx.globalAlpha = 0.85; compassDial(x0 - 8, y + 4, 17, S.h); ctx.globalAlpha = C.HUD_ALPHA;
   dial(x0 + gap, y, r, 'COAL', S.coal, C.COAL_START, S.coal.toFixed(0), false);
   dial(x0 + gap * 2, y, r, 'KN', Math.abs(S.v), 135, (Math.abs(S.v) / 135 * C.KNOTS_AT_FULL).toFixed(1), false);
   dial(x0 + gap * 3, y, r, 'HULL', S.hull, 100, Math.round(S.hull) + '%', false);
@@ -438,7 +483,7 @@ function paper(text, size) {
 }
 function overlay() {
   ctx.fillStyle = 'rgba(5,15,20,0.4)'; ctx.fillRect(0, 0, W, H);
-  if (S.state === 'title') paper('TRIESTE, 1869\nCarry the mail to ' + DEST + ' before the coal runs out.\n\nLeft corner: spin the telegraph drum. Set it and leave it.\nRight corner: the wheel. The sea keeps pushing her off course.\n\nTap to cast off', 14);
+  if (S.state === 'title') paper('TRIESTE, 1869\nCarry the mail to ' + DEST + ' before the coal runs out.\n\nLeft corner: spin the telegraph drum. Set it and leave it.\nRight corner: the wheel stays where you leave it. Double tap: midships.\nThe sea keeps pushing her off course.\n\nTap to cast off', 14);
   if (S.state === 'moored') paper('MOORED AT ' + DEST.toUpperCase() + ', ' + clock() + '\nCoal left: ' + S.coal.toFixed(1) + ' of ' + C.COAL_START + '. Hull: ' + Math.round(S.hull) + '%.\n' + (S.coal > C.COAL_START * 0.3 ? 'The chief engineer nods.' : S.coal > 0 ? 'Close. The stokers are black to the eyes.' : 'You came in under sail. The harbourmaster laughs.') + '\n\nTap to sail again', 14);
   if (S.state === 'wrecked') paper('WRECKED\nShe is holed on the rocks. The mail is lost.\n\nTap to try again', 14);
 }
