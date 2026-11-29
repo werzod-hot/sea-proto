@@ -41,7 +41,7 @@ const C = {
   GAME_MIN_PER_SEC: 1,
   START_CLOCK_MIN: 6 * 60,
   CORNER_R: 0.46,         // radius of the wheel and drum, share of screen height (only a quarter is visible)
-  HUD_ALPHA: 0.55,
+  HUD_ALPHA: 0.85,
   LOG_LINES: 4,
 };
 
@@ -125,24 +125,38 @@ function clock() {
 function addLog(text, important) { S.log.unshift({ c: clock(), text, at: S.t, imp: !!important }); S.log.length = Math.min(S.log.length, 40); }
 
 // ===================== AUDIO =====================
-let AC = null, eng = null;
+let AC = null, eng = null, OUT = null, muted = false;
 function audio() {
-  if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+  if (AC) { if (AC.state !== 'running') { const pr = AC.resume(); pr && pr.catch && pr.catch(() => {}); } return; }
   try {
+    // iPhone: play even when the ring/silent switch is on (Safari 17+)
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
     AC = new (window.AudioContext || window.webkitAudioContext)();
-    const o = AC.createOscillator(), f = AC.createBiquadFilter(), g = AC.createGain();
-    const lfo = AC.createOscillator(), lg = AC.createGain();
-    o.type = 'sawtooth'; o.frequency.value = 48; f.type = 'lowpass'; f.frequency.value = 180;
-    g.gain.value = 0; lfo.frequency.value = 1.5; lg.gain.value = 0;
-    lfo.connect(lg); lg.connect(g.gain); o.connect(f); f.connect(g); g.connect(AC.destination);
-    o.start(); lfo.start(); eng = { o, g, lfo, lg };
+    OUT = AC.createGain(); OUT.gain.value = muted ? 0 : 1; OUT.connect(AC.destination);
+    const blip = AC.createBufferSource(); blip.buffer = AC.createBuffer(1, 1, 22050); blip.connect(OUT); blip.start(0);
+    // engine: looped noise through a band filter, chuffing with the revolutions (a low hum is lost on phone speakers)
+    const nb = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate), nd = nb.getChannelData(0);
+    for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    const n = AC.createBufferSource(); n.buffer = nb; n.loop = true;
+    const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 260; bp.Q.value = 1.1;
+    const g = AC.createGain(); g.gain.value = 0;
+    const lfo = AC.createOscillator(), lg = AC.createGain(); lfo.frequency.value = 1.5; lg.gain.value = 0;
+    lfo.connect(lg); lg.connect(g.gain); n.connect(bp); bp.connect(g); g.connect(OUT);
+    // sea wash: soft low noise that swells slowly
+    const sea = AC.createBufferSource(); sea.buffer = nb; sea.loop = true; sea.playbackRate.value = 0.7;
+    const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520;
+    const sg = AC.createGain(); sg.gain.value = 0.05;
+    const slfo = AC.createOscillator(), slg = AC.createGain(); slfo.frequency.value = 0.12; slg.gain.value = 0.03;
+    slfo.connect(slg); slg.connect(sg.gain); sea.connect(lp); lp.connect(sg); sg.connect(OUT);
+    n.start(); lfo.start(); sea.start(); slfo.start(); eng = { g, lfo, lg, bp };
   } catch (e) { AC = null; }
 }
+function setMuted(m) { muted = m; if (OUT) OUT.gain.value = m ? 0 : 1; }
 function tone(freq, vol, dur, delay = 0, type = 'sine') {
   if (!AC) return;
   const o = AC.createOscillator(), g = AC.createGain(), t0 = AC.currentTime + delay;
   o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-  o.connect(g); g.connect(AC.destination); o.start(t0); o.stop(t0 + dur + 0.05);
+  o.connect(g); g.connect(OUT); o.start(t0); o.stop(t0 + dur + 0.05);
 }
 function bell(vol = 0.22) { tone(1320, vol, 0.6); tone(1320, vol, 0.6, 0.18); }
 function click() { tone(2400, 0.08, 0.04, 0, 'square'); }
@@ -152,7 +166,7 @@ function thud() {
   for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
   const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 300;
   const g = AC.createGain(); g.gain.value = 0.6;
-  n.buffer = b; n.connect(f); f.connect(g); g.connect(AC.destination); n.start();
+  n.buffer = b; n.connect(f); f.connect(g); g.connect(OUT); n.start();
 }
 function vibrate(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
 
@@ -173,10 +187,13 @@ function order(i) {
 
 const ptrs = new Map();
 const keys = {};
+function speakerXY() { return [W - 24, 22]; }
 cv.addEventListener('pointerdown', e => {
   audio();
+  const [spx, spy] = speakerXY();
+  if (Math.hypot(e.clientX - spx, e.clientY - spy) < 22) { setMuted(!muted); return; }
   if (H > W) return;
-  if (S.state !== 'sail') { if (S.state !== 'title') reset(); S.state = 'sail'; addLog('Cast off. Course for ' + DEST + '.'); return; }
+  if (S.state !== 'sail') { if (S.state !== 'title') reset(); S.state = 'sail'; addLog('Cast off. Course for ' + DEST + '.'); bell(0.15); return; }
   const r = R(), x = e.clientX, y = e.clientY;
   if (Math.hypot(x, y - H) < r + 30) ptrs.set(e.pointerId, { kind: 'drum', last: Math.atan2(y - H, x) });
   else if (Math.hypot(x - W, y - H) < r + 30) {
@@ -280,8 +297,9 @@ function update(dt) {
   S.wake.forEach(w => w.a += dt); S.wake = S.wake.filter(w => w.a < 2.5);
   if (eng) {
     const sp = Math.abs(S.v) / 135, on = S.coal > 0 && S.engine !== 2 ? 1 : 0.25;
-    eng.g.gain.value = 0.03 + 0.05 * sp * on; eng.lg.gain.value = 0.025 * on;
-    eng.lfo.frequency.value = 1 + 4 * sp; eng.o.frequency.value = 40 + 25 * sp;
+    const base = (0.05 + 0.2 * sp) * on;
+    eng.g.gain.value = base; eng.lg.gain.value = base * 0.9;
+    eng.lfo.frequency.value = 1.2 + 5 * sp; eng.bp.frequency.value = 220 + 260 * sp;
   }
 }
 
@@ -329,7 +347,7 @@ function draw() {
   S.smoke.forEach(s => { const a = 0.45 * (1 - s.a / 3.2) * (0.5 + s.dark * 0.4); ctx.fillStyle = 'rgba(40,40,40,' + a + ')'; ctx.beginPath(); ctx.arc(s.x, s.y, s.r / C.ZOOM * 0.6, 0, 7); ctx.fill(); });
   ctx.restore();
   destArrow();
-  gauges(); drumCtl(); wheelCtl(); logBook();
+  gauges(); speaker(); drumCtl(); wheelCtl(); logBook();
   if (S.state !== 'sail') overlay();
   if (H > W) rotateHint();
 }
@@ -352,8 +370,7 @@ function destArrow() {
 }
 // small translucent brass dials across the top edge
 function compassDial(x, y, r, h) {
-  ctx.fillStyle = 'rgba(239,229,200,0.9)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
-  ctx.strokeStyle = '#b8913f'; ctx.lineWidth = 2; ctx.stroke();
+  bezel(x, y, r);
   ctx.save(); ctx.translate(x, y); ctx.rotate(rad(-h));   // the card turns against the ship
   for (let i = 0; i < 16; i++) {
     const a = i * Math.PI / 8, l = i % 4 === 0 ? 5 : i % 2 === 0 ? 3.5 : 2;
@@ -368,28 +385,117 @@ function compassDial(x, y, r, h) {
     ctx.save(); ctx.translate(Math.sin(a) * q, -Math.cos(a) * q); ctx.rotate(rad(h)); ctx.fillStyle = c; ctx.fillText(t, 0, 0); ctx.restore();
   });
   ctx.restore(); ctx.textBaseline = 'alphabetic';
+  glass(x, y, r);
   // fixed lubber line: the ship's head is always at the top of the dial
   ctx.fillStyle = '#f2d27a'; ctx.beginPath(); ctx.moveTo(x, y - r + 3); ctx.lineTo(x - 3.5, y - r - 4); ctx.lineTo(x + 3.5, y - r - 4); ctx.fill();
-  ctx.fillStyle = '#f3e6bf'; ctx.font = '9px Georgia, serif'; ctx.textAlign = 'center';
-  ctx.fillText('HDG ' + String(Math.round(h) % 360).padStart(3, '0') + '°', x, y + r + 18);
+  hudLabel(x, y + r + 18, 'HDG ' + String(Math.round(h) % 360).padStart(3, '0') + '°');
 }
-function dial(x, y, r, label, val, max, txt, compass) {
-  ctx.fillStyle = 'rgba(239,229,200,0.85)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
-  ctx.strokeStyle = '#b8913f'; ctx.lineWidth = 2; ctx.stroke();
-  const a = compass ? rad(val) : rad(-120 + 240 * Math.max(0, Math.min(1, val / max)));
-  ctx.strokeStyle = compass ? '#7a1f12' : '#222'; ctx.lineWidth = 1.8;
-  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.sin(a) * (r - 4), y - Math.cos(a) * (r - 4)); ctx.stroke();
-  if (compass) { ctx.fillStyle = '#7a1f12'; ctx.font = 'bold 7px Georgia'; ctx.textAlign = 'center'; ctx.fillText('N', x, y - r + 8); }
-  ctx.fillStyle = '#f3e6bf'; ctx.font = '9px Georgia, serif'; ctx.textAlign = 'center';
-  ctx.fillText(label + ' ' + txt, x, y + r + 10);
+// ---- brass gauges along the top edge (angles in degrees, clockwise from straight up)
+function polar(x, y, a, d) { return [x + Math.sin(rad(a)) * d, y - Math.cos(rad(a)) * d]; }
+function bezel(x, y, r) {
+  const b = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
+  b.addColorStop(0, '#f8e7a8'); b.addColorStop(0.5, '#a67c34'); b.addColorStop(1, '#e2c27a');
+  ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.arc(x + 1, y + 1.5, r + 2.5, 0, 7); ctx.fill();
+  ctx.fillStyle = b; ctx.beginPath(); ctx.arc(x, y, r + 2.5, 0, 7); ctx.fill();
+  const f = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, 1, x, y, r);
+  f.addColorStop(0, '#fbf4df'); f.addColorStop(1, '#d6c597');
+  ctx.fillStyle = f; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(90,64,24,0.6)'; ctx.lineWidth = 0.8; ctx.stroke();
+}
+function glass(x, y, r) {
+  ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.clip();
+  const g = ctx.createLinearGradient(x, y - r, x, y);
+  g.addColorStop(0, 'rgba(255,255,255,0.5)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x - r * 0.15, y - r * 0.5, r * 0.8, r * 0.45, -0.3, 0, 7); ctx.fill();
+  ctx.restore();
+}
+function ticks(x, y, r, a0, a1, n, major) {
+  ctx.strokeStyle = '#3b2d17';
+  for (let i = 0; i <= n; i++) {
+    const a = a0 + (a1 - a0) * i / n, big = i % major === 0, [x1, y1] = polar(x, y, a, r - 1.5), [x2, y2] = polar(x, y, a, r - (big ? 5.5 : 3.5));
+    ctx.lineWidth = big ? 1.3 : 0.7; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  }
+}
+function arcBand(x, y, r, a0, a1, col, w) { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(x, y, r, rad(a0 - 90), rad(a1 - 90)); ctx.stroke(); }
+function needle(x, y, len, a, col) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rad(a));
+  ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.moveTo(1, -len + 1); ctx.lineTo(2.8, 1); ctx.lineTo(-0.8, 1); ctx.fill();
+  ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(0, -len); ctx.lineTo(1.7, 0); ctx.lineTo(0, 4); ctx.lineTo(-1.7, 0); ctx.fill();
+  ctx.restore();
+  const h = ctx.createRadialGradient(x - 0.8, y - 0.8, 0.3, x, y, 2.8); h.addColorStop(0, '#fff1b8'); h.addColorStop(1, '#7a5a20');
+  ctx.fillStyle = h; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 7); ctx.fill();
+}
+function hudLabel(x, y, t, col) {
+  ctx.font = '9px Georgia, serif'; ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillText(t, x + 0.7, y + 0.7);
+  ctx.fillStyle = col || '#f3e6bf'; ctx.fillText(t, x, y);
+}
+function coalDial(x, y, r) {
+  bezel(x, y, r);
+  const f = Math.max(0, Math.min(1, S.coal / C.COAL_START)), low = f < 0.25;
+  arcBand(x, y, r - 3.5, -120, -60, 'rgba(170,40,25,0.6)', 3);   // last quarter of the bunker
+  ticks(x, y, r, -120, 120, 8, 2);
+  ctx.font = 'bold 6px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  let [tx, ty] = polar(x, y, -122, r - 9.5); ctx.fillStyle = '#8a2216'; ctx.fillText('E', tx, ty);
+  [tx, ty] = polar(x, y, 122, r - 9.5); ctx.fillStyle = '#3b2d17'; ctx.fillText('F', tx, ty);
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#2a231b';                                        // three lumps of coal
+  [[-2.8, 9, 2.1], [1.6, 9.4, 2.5], [-0.4, 6.3, 1.8]].forEach(([dx, dy, s]) => { ctx.beginPath(); ctx.arc(x + dx, y + dy, s, 0, 7); ctx.fill(); });
+  needle(x, y, r - 4, -120 + 240 * f, low ? '#a3281a' : '#1f1a14');
+  glass(x, y, r);
+  const blink = low && f > 0 && Math.floor(S.t * 2) % 2 === 0;
+  hudLabel(x, y + r + 18, 'COAL ' + S.coal.toFixed(0), low ? (blink ? '#ffb39e' : '#e07a62') : null);
+}
+function speedDial(x, y, r) {
+  bezel(x, y, r);
+  const kn = Math.abs(S.v) / 135 * C.KNOTS_AT_FULL, astern = S.v < -1, ang = k => -135 + 270 * Math.min(1, k / C.KNOTS_AT_FULL);
+  ticks(x, y, r, -135, 135, 12, 3);
+  ctx.font = 'bold 5.5px Georgia'; ctx.textAlign = 'center'; ctx.fillStyle = '#3b2d17'; ctx.fillText('KNOTS', x, y + 10);
+  // brass bug on the rim: the speed the telegraph has ordered
+  const ord = Math.abs(C.NOTCH_SPEED[S.ordered]) / 135 * C.KNOTS_AT_FULL, [bx, by] = polar(x, y, ang(ord), r - 1);
+  ctx.fillStyle = '#b8913f'; ctx.beginPath(); ctx.arc(bx, by, 1.8, 0, 7); ctx.fill();
+  needle(x, y, r - 4, ang(kn), astern ? '#a3281a' : '#1f1a14');
+  glass(x, y, r);
+  hudLabel(x, y + r + 18, (astern ? 'ASTERN ' : '') + kn.toFixed(1) + ' KN', astern ? '#e39a86' : null);
+}
+function hullDial(x, y, r) {
+  bezel(x, y, r);
+  const f = Math.max(0, Math.min(1, S.hull / C.HULL_START)), col = f > 0.6 ? '#3f7a3a' : f > 0.3 ? '#b07a1e' : '#a3281a';
+  arcBand(x, y, r - 2.8, -150, 150, 'rgba(59,45,23,0.18)', 3);
+  if (f > 0) arcBand(x, y, r - 2.8, -150, -150 + 300 * f, col, 3);
+  ctx.save(); ctx.translate(x, y + 1); ctx.scale(0.4, 0.4);       // the ship herself, top view
+  ctx.fillStyle = col; hull(0, 0);
+  ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(-3.5, -6, 7, 12);
+  if (f < 0.6) {                                                   // cracks appear as she takes damage
+    ctx.strokeStyle = '#1b130b'; ctx.lineWidth = 2.2; ctx.beginPath();
+    ctx.moveTo(-8, -4); ctx.lineTo(-2, 0); ctx.lineTo(-5, 5);
+    if (f < 0.3) { ctx.moveTo(8, 8); ctx.lineTo(2, 11); ctx.lineTo(4, 16); }
+    ctx.stroke();
+  }
+  ctx.restore();
+  glass(x, y, r);
+  hudLabel(x, y + r + 18, 'HULL ' + Math.round(S.hull) + '%', f <= 0.3 ? '#e39a86' : null);
 }
 function gauges() {
   ctx.save(); ctx.globalAlpha = C.HUD_ALPHA;
-  const r = 13, y = 22, gap = 64, x0 = W / 2 - gap * 1.5;
-  ctx.globalAlpha = 0.85; compassDial(x0 - 8, y + 4, 17, S.h); ctx.globalAlpha = C.HUD_ALPHA;
-  dial(x0 + gap, y, r, 'COAL', S.coal, C.COAL_START, S.coal.toFixed(0), false);
-  dial(x0 + gap * 2, y, r, 'KN', Math.abs(S.v), 135, (Math.abs(S.v) / 135 * C.KNOTS_AT_FULL).toFixed(1), false);
-  dial(x0 + gap * 3, y, r, 'HULL', S.hull, 100, Math.round(S.hull) + '%', false);
+  const r = 17, y = 26, gap = 70, x0 = W / 2 - gap * 1.5;
+  compassDial(x0, y, r, S.h);
+  coalDial(x0 + gap, y, r);
+  speedDial(x0 + gap * 2, y, r);
+  hullDial(x0 + gap * 3, y, r);
+  ctx.restore();
+}
+// speaker in the top-right corner: tap to mute; a question mark means the browser has not let sound start yet
+function speaker() {
+  const [x, y] = speakerXY(), ok = AC && AC.state === 'running';
+  ctx.save(); ctx.globalAlpha = 0.75; ctx.translate(x, y);
+  ctx.fillStyle = 'rgba(11,26,36,0.45)'; ctx.beginPath(); ctx.arc(0, 0, 14, 0, 7); ctx.fill();
+  ctx.fillStyle = '#f3e6bf'; ctx.beginPath();
+  ctx.moveTo(-7, -3); ctx.lineTo(-3, -3); ctx.lineTo(2, -8); ctx.lineTo(2, 8); ctx.lineTo(-3, 3); ctx.lineTo(-7, 3); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#f3e6bf'; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
+  if (muted) { ctx.beginPath(); ctx.moveTo(5, -4); ctx.lineTo(10, 4); ctx.moveTo(10, -4); ctx.lineTo(5, 4); ctx.stroke(); }
+  else if (!ok) { ctx.font = 'bold 11px Georgia'; ctx.textAlign = 'center'; ctx.fillText('?', 8, 4); }
+  else { ctx.beginPath(); ctx.arc(2, 0, 5, -0.8, 0.8); ctx.stroke(); ctx.beginPath(); ctx.arc(2, 0, 9, -0.8, 0.8); ctx.stroke(); }
   ctx.restore();
 }
 function drumCtl() {
