@@ -42,6 +42,9 @@ const C = {
   START_CLOCK_MIN: 6 * 60,
   CORNER_R: 0.46,         // radius of the wheel and drum, share of screen height (only a quarter is visible)
   HUD_ALPHA: 0.85,
+  VOL: { engine: 0.55, sea: 0.35, telegraph: 0.7, bell: 0.6, click: 0.5, creak: 0.35, bump: 1, whistle: 0.6 },
+  LOOP_PAD: 0.1,
+  CREAK_EVERY: 0.7,      // rad of wheel turn between creaks
   LOG_LINES: 4,
 };
 
@@ -125,7 +128,10 @@ function clock() {
 function addLog(text, important) { S.log.unshift({ c: clock(), text, at: S.t, imp: !!important }); S.log.length = Math.min(S.log.length, 40); }
 
 // ===================== AUDIO =====================
-let AC = null, eng = null, OUT = null, muted = false;
+let AC = null, OUT = null, muted = false;
+// recorded sounds (CC0, Freesound; sources in docs/SOUND_CREDITS.md), cut and compressed into sfx/
+const SFX_FILES = ['engine', 'sea', 'telegraph', 'bell', 'click', 'creak', 'bump', 'whistle'];
+const SFX = {}, LOOPS = {};
 function audio() {
   if (AC) { if (AC.state !== 'running') { const pr = AC.resume(); pr && pr.catch && pr.catch(() => {}); } return; }
   try {
@@ -134,22 +140,24 @@ function audio() {
     AC = new (window.AudioContext || window.webkitAudioContext)();
     OUT = AC.createGain(); OUT.gain.value = muted ? 0 : 1; OUT.connect(AC.destination);
     const blip = AC.createBufferSource(); blip.buffer = AC.createBuffer(1, 1, 22050); blip.connect(OUT); blip.start(0);
-    // engine: looped noise through a band filter, chuffing with the revolutions (a low hum is lost on phone speakers)
-    const nb = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate), nd = nb.getChannelData(0);
-    for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-    const n = AC.createBufferSource(); n.buffer = nb; n.loop = true;
-    const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 260; bp.Q.value = 1.1;
-    const g = AC.createGain(); g.gain.value = 0;
-    const lfo = AC.createOscillator(), lg = AC.createGain(); lfo.frequency.value = 1.5; lg.gain.value = 0;
-    lfo.connect(lg); lg.connect(g.gain); n.connect(bp); bp.connect(g); g.connect(OUT);
-    // sea wash: soft low noise that swells slowly
-    const sea = AC.createBufferSource(); sea.buffer = nb; sea.loop = true; sea.playbackRate.value = 0.7;
-    const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520;
-    const sg = AC.createGain(); sg.gain.value = 0.05;
-    const slfo = AC.createOscillator(), slg = AC.createGain(); slfo.frequency.value = 0.12; slg.gain.value = 0.03;
-    slfo.connect(slg); slg.connect(sg.gain); sea.connect(lp); lp.connect(sg); sg.connect(OUT);
-    n.start(); lfo.start(); sea.start(); slfo.start(); eng = { g, lfo, lg, bp };
+    SFX_FILES.forEach(n => fetch('sfx/' + n + '.mp3').then(r => r.arrayBuffer())
+      .then(b => new Promise((ok, no) => AC.decodeAudioData(b, ok, no)))
+      .then(buf => { SFX[n] = buf; if (n === 'engine' || n === 'sea') startLoop(n); })
+      .catch(() => {}));
   } catch (e) { AC = null; }
+}
+function startLoop(n) {
+  const s = AC.createBufferSource(), g = AC.createGain();
+  // the loop files carry LOOP_PAD s of wrapped audio at both ends (see tools/make_sea_sfx.py)
+  s.buffer = SFX[n]; s.loop = true; s.loopStart = C.LOOP_PAD; s.loopEnd = SFX[n].duration - C.LOOP_PAD;
+  g.gain.value = 0; s.connect(g); g.connect(OUT); s.start(0, C.LOOP_PAD);
+  LOOPS[n] = { s, g };
+}
+function play(n, vol = 1, rate = 1) {
+  if (!AC || !SFX[n]) return false;
+  const s = AC.createBufferSource(), g = AC.createGain();
+  s.buffer = SFX[n]; s.playbackRate.value = rate; g.gain.value = vol; s.connect(g); g.connect(OUT); s.start();
+  return true;
 }
 function setMuted(m) { muted = m; if (OUT) OUT.gain.value = m ? 0 : 1; }
 function tone(freq, vol, dur, delay = 0, type = 'sine') {
@@ -158,16 +166,16 @@ function tone(freq, vol, dur, delay = 0, type = 'sine') {
   o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
   o.connect(g); g.connect(OUT); o.start(t0); o.stop(t0 + dur + 0.05);
 }
-function bell(vol = 0.22) { tone(1320, vol, 0.6); tone(1320, vol, 0.6, 0.18); }
-function click() { tone(2400, 0.08, 0.04, 0, 'square'); }
-function thud() {
-  if (!AC) return;
-  const n = AC.createBufferSource(), b = AC.createBuffer(1, AC.sampleRate * 0.4, AC.sampleRate), d = b.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
-  const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 300;
-  const g = AC.createGain(); g.gain.value = 0.6;
-  n.buffer = b; n.connect(f); f.connect(g); g.connect(OUT); n.start();
-}
+const rnd = (a, b) => a + Math.random() * (b - a);
+// the drawn-out ring of the engine telegraph when the order goes down
+function ring() { play('telegraph', C.VOL.telegraph) || (tone(1320, 0.2, 0.6), tone(1320, 0.2, 0.6, 0.18)); }
+// the engine room answers with the bell
+function bell() { play('bell', C.VOL.bell) || tone(1320, 0.12, 0.6); }
+function click() { play('click', C.VOL.click, rnd(0.9, 1.15)) || tone(2400, 0.08, 0.04, 0, 'square'); }
+function creak() { play('creak', C.VOL.creak, rnd(0.85, 1.15)); }
+function whistle() { play('whistle', C.VOL.whistle); }
+function thud() { play('bump', C.VOL.bump, rnd(0.8, 0.95)); }
+let creakAt = 0;
 function vibrate(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
 
 // ===================== CORNER CONTROLS =====================
@@ -181,7 +189,7 @@ function holeAngle(i, drum) { return POINTER + i * C.NOTCH_STEP_DEG + drum + 0 *
 function notchAtDrum(drum) { return Math.max(0, Math.min(5, Math.round(-drum / C.NOTCH_STEP_DEG))); }
 function order(i) {
   if (i === S.ordered) return;
-  S.ordered = i; S.answerAt = S.t + C.ENGINE_DELAY; bell(); vibrate(20);
+  S.ordered = i; S.answerAt = S.t + C.ENGINE_DELAY; ring(); vibrate(20);
   addLog('Telegraph: ' + C.NOTCH_LABEL[i]);
 }
 
@@ -193,7 +201,7 @@ cv.addEventListener('pointerdown', e => {
   const [spx, spy] = speakerXY();
   if (Math.hypot(e.clientX - spx, e.clientY - spy) < 22) { setMuted(!muted); return; }
   if (H > W) return;
-  if (S.state !== 'sail') { if (S.state !== 'title') reset(); S.state = 'sail'; addLog('Cast off. Course for ' + DEST + '.'); bell(0.15); return; }
+  if (S.state !== 'sail') { if (S.state !== 'title') reset(); S.state = 'sail'; addLog('Cast off. Course for ' + DEST + '.'); whistle(); return; }
   const r = R(), x = e.clientX, y = e.clientY;
   if (Math.hypot(x, y - H) < r + 30) ptrs.set(e.pointerId, { kind: 'drum', last: Math.atan2(y - H, x) });
   else if (Math.hypot(x - W, y - H) < r + 30) {
@@ -213,6 +221,7 @@ cv.addEventListener('pointermove', e => {
   if (p.kind === 'wheel') {
     p.moved += Math.abs(d); if (p.moved > 0.15) { S.wheelReset = false; S.lastWheelTap = -1; }
     S.wheel = Math.max(-C.WHEEL_LOCK, Math.min(C.WHEEL_LOCK, S.wheel + d));
+    creakAt += Math.abs(d); if (creakAt > C.CREAK_EVERY) { creakAt = 0; creak(); }
   }
   else {
     S.drum = Math.max(drumForNotch(5) - 6, Math.min(drumForNotch(0) + 6, S.drum + d * 180 / Math.PI));
@@ -242,7 +251,7 @@ function update(dt) {
   if (S.state !== 'sail') return;
   S.t += dt;
   if (S.answerAt >= 0 && S.t >= S.answerAt) {
-    S.engine = S.ordered; S.answerAt = -1; bell(0.1);
+    S.engine = S.ordered; S.answerAt = -1; bell();
     addLog('Engine room answers: ' + C.NOTCH_LABEL[S.engine]);
   }
   const drumHeld = [...ptrs.values()].some(p => p.kind === 'drum');
@@ -280,7 +289,7 @@ function update(dt) {
     const d = Math.hypot(p.px - S.x, p.py - S.y);
     if (p === dest) {
       if (d < C.DOCK_RADIUS_KM * K) {
-        if (Math.abs(S.v) <= C.DOCK_MAX_SPEED) { S.state = 'moored'; S.v = 0; bell(0.25); addLog('Moored at ' + DEST + '. Coal left ' + S.coal.toFixed(1) + '.', true); }
+        if (Math.abs(S.v) <= C.DOCK_MAX_SPEED) { S.state = 'moored'; S.v = 0; whistle(); addLog('Moored at ' + DEST + '. Coal left ' + S.coal.toFixed(1) + '.', true); }
         else if (S.t - S.warnedFast > 4) { S.warnedFast = S.t; addLog('Harbourmaster: Too fast! Slow her down to moor.', true); }
       }
     } else if (p.name !== 'Trieste' && d < 1.1 * K && !S.passed.has(p.name)) { S.passed.add(p.name); addLog('Passing ' + p.name + '.'); }
@@ -295,11 +304,14 @@ function update(dt) {
   S.wakeT -= dt;
   if (Math.abs(S.v) > 6 && S.wakeT <= 0) { S.wakeT = 0.06; S.wake.push({ x: S.x - dx * 62, y: S.y - dy * 62, a: 0 }); }
   S.wake.forEach(w => w.a += dt); S.wake = S.wake.filter(w => w.a < 2.5);
-  if (eng) {
-    const sp = Math.abs(S.v) / 135, on = S.coal > 0 && S.engine !== 2 ? 1 : 0.25;
-    const base = (0.05 + 0.2 * sp) * on;
-    eng.g.gain.value = base; eng.lg.gain.value = base * 0.9;
-    eng.lfo.frequency.value = 1.2 + 5 * sp; eng.bp.frequency.value = 220 + 260 * sp;
+  if (AC) {
+    const sp = Math.min(1, Math.abs(S.v) / 135), t = AC.currentTime;
+    if (LOOPS.engine) {   // the engine beats faster as she makes way; idles at stop; silent with the fires out
+      const run = S.coal <= 0 ? 0 : S.engine === 2 ? 0.25 : 0.55 + 0.45 * sp;
+      LOOPS.engine.g.gain.setTargetAtTime(C.VOL.engine * run, t, 0.3);
+      LOOPS.engine.s.playbackRate.setTargetAtTime(0.6 + 0.65 * sp, t, 0.5);
+    }
+    if (LOOPS.sea) LOOPS.sea.g.gain.setTargetAtTime(C.VOL.sea * (0.5 + 0.5 * sp), t, 0.5);
   }
 }
 
