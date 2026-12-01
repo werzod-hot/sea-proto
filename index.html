@@ -42,9 +42,10 @@ const C = {
   START_CLOCK_MIN: 6 * 60,
   CORNER_R: 0.46,         // radius of the wheel and drum, share of screen height (only a quarter is visible)
   HUD_ALPHA: 0.85,
-  VOL: { engine: 0.55, sea: 0.35, telegraph: 0.7, bell: 0.6, click: 0.5, creak: 0.35, bump: 1, whistle: 0.6 },
+  VOL: { engine: 0.55, sea: 0.35, telegraph: 0.7, bell: 0.6, click: 0.5, wheelClick: 0.45, bump: 1, whistle: 0.6 },
   LOOP_PAD: 0.1,
-  CREAK_EVERY: 0.7,      // rad of wheel turn between creaks
+  WHEEL_CLICK_EVERY: 0.26, // rad of wheel turn between pawl clicks (about 15 deg)
+  WHEEL_CLICK_PITCH: 0.7,  // lower than the telegraph drum click
   LOG_LINES: 4,
 };
 
@@ -130,7 +131,7 @@ function addLog(text, important) { S.log.unshift({ c: clock(), text, at: S.t, im
 // ===================== AUDIO =====================
 let AC = null, OUT = null, muted = false;
 // recorded sounds (CC0, Freesound; sources in docs/SOUND_CREDITS.md), cut and compressed into sfx/
-const SFX_FILES = ['engine', 'sea', 'telegraph', 'bell', 'click', 'creak', 'bump', 'whistle'];
+const SFX_FILES = ['engine', 'sea', 'telegraph', 'bell', 'click', 'bump', 'whistle'];
 const SFX = {}, LOOPS = {};
 function audio() {
   if (AC) { if (AC.state !== 'running') { const pr = AC.resume(); pr && pr.catch && pr.catch(() => {}); } return; }
@@ -172,10 +173,11 @@ function ring() { play('telegraph', C.VOL.telegraph) || (tone(1320, 0.2, 0.6), t
 // the engine room answers with the bell
 function bell() { play('bell', C.VOL.bell) || tone(1320, 0.12, 0.6); }
 function click() { play('click', C.VOL.click, rnd(0.9, 1.15)) || tone(2400, 0.08, 0.04, 0, 'square'); }
-function creak() { play('creak', C.VOL.creak, rnd(0.85, 1.15)); }
+// the wheel's pawl: the same ratchet as the drum, pitched down
+function wheelClick() { play('click', C.VOL.wheelClick, C.WHEEL_CLICK_PITCH * rnd(0.95, 1.05)); }
 function whistle() { play('whistle', C.VOL.whistle); }
 function thud() { play('bump', C.VOL.bump, rnd(0.8, 0.95)); }
-let creakAt = 0;
+let wheelTurn = 0;
 function vibrate(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
 
 // ===================== CORNER CONTROLS =====================
@@ -221,7 +223,7 @@ cv.addEventListener('pointermove', e => {
   if (p.kind === 'wheel') {
     p.moved += Math.abs(d); if (p.moved > 0.15) { S.wheelReset = false; S.lastWheelTap = -1; }
     S.wheel = Math.max(-C.WHEEL_LOCK, Math.min(C.WHEEL_LOCK, S.wheel + d));
-    creakAt += Math.abs(d); if (creakAt > C.CREAK_EVERY) { creakAt = 0; creak(); }
+    wheelTurn += Math.abs(d); if (wheelTurn > C.WHEEL_CLICK_EVERY) { wheelTurn = 0; wheelClick(); }
   }
   else {
     S.drum = Math.max(drumForNotch(5) - 6, Math.min(drumForNotch(0) + 6, S.drum + d * 180 / Math.PI));
