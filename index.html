@@ -12,6 +12,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
+<script src="strings.js"></script>
 <script>
 // ===================== CONSTANTS (all tunable numbers) =====================
 const C = {
@@ -20,8 +21,6 @@ const C = {
   // telegraph notches, index 0..5: full astern, half astern, stop, slow, half, full ahead
   NOTCH_SPEED: [-45, -22, 0, 48, 88, 135],          // world px/s
   NOTCH_COAL:  [0.9, 0.35, 0.02, 0.16, 0.48, 1.55],  // coal units per second
-  NOTCH_LABEL: ['FULL ASTERN', 'HALF ASTERN', 'STOP', 'SLOW AHEAD', 'HALF AHEAD', 'FULL AHEAD'],
-  NOTCH_HOLE:  ['FULL', 'HALF', 'STOP', 'SLOW', 'HALF', 'FULL'],
   NOTCH_STEP_DEG: 17,     // spacing of the holes on the telegraph drum
   COAL_START: 34,
   ENGINE_DELAY: 1.3,      // s before the engine room answers
@@ -76,15 +75,11 @@ const MARKETS = {
   Pirano:  { prices: { salt: 22, oil: 56, coffee: 78, cloth: 64 }, coal: 8, repair: false, depart: { x: 6.6, y: 12.4, h: 50 } },
 };
 const GOODS = [
-  { id: 'salt', name: 'Salt' }, { id: 'oil', name: 'Olive oil' }, { id: 'coffee', name: 'Coffee' }, { id: 'cloth', name: 'Cloth' },
+  { id: 'salt' }, { id: 'oil' }, { id: 'coffee' }, { id: 'cloth' },
 ];
 const HOME = 'Trieste';
-const COAL_MSGS = [
-  [0.5,  'Engine room: Kapitän, half the bunker is gone.'],
-  [0.25, 'Engine room: Coal for a short run only. Ease her down?'],
-  [0.1,  'Engine room: We are scraping the bunker floor!'],
-  [0,    'Engine room: Fires are out. Setting the auxiliary sail.'],
-];
+const COAL_MSGS = [0.5, 0.25, 0.1, 0];   // bunker share at which the engine room speaks (text in strings.js)
+let langCode = initLang();
 
 // ===================== SETUP =====================
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
@@ -161,8 +156,8 @@ function enterPort(name, first) {
   // she lies at the quay, engine stopped, ready to leave by the harbour mouth
   S.v = 0; S.wheel = 0; S.wheelReset = false; S.ordered = S.engine = S.drumNotch = 2; S.drum = drumForNotch(2); S.answerAt = -1;
   S.x = m.depart.x * K; S.y = m.depart.y * K; S.h = m.depart.h; S.wake = []; S.smoke = [];
-  if (!first) { S.voyages++; addLog('Moored at ' + name + '. Purse ' + Math.floor(S.money) + ' fl.', true); }
-  else addLog('Moored at ' + name + '. Buy a cargo for ' + otherPort(name) + '.');
+  if (!first) { S.voyages++; addLog(t('moored', name, Math.floor(S.money)), true); }
+  else addLog(t('mooredFirst', name, otherPort(name)));
 }
 function buy(g) {
   const bp = buyPrice(g);
@@ -187,9 +182,10 @@ function repair() {
 function castOff() {
   dest = PORTS.find(p => p.name === otherPort(S.port));
   S.state = 'sail'; S.press = null; S.msgsDone = new Set(); S.passed = new Set();
-  addLog('Cast off from ' + S.port + '. Course for ' + dest.name + '.'); whistle();
+  addLog(t('castOff', S.port, dest.name)); whistle();
   return true;
 }
+function hitBtn(x, y) { return (S.btns || []).find(b => b.ok && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h); }
 function portPress(x, y) {
   const b = S.btns.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
   if (!b || !b.ok) return;
@@ -261,7 +257,7 @@ function notchAtDrum(drum) { return Math.max(0, Math.min(5, Math.round(-drum / C
 function order(i) {
   if (i === S.ordered) return;
   S.ordered = i; S.answerAt = S.t + C.ENGINE_DELAY; ring(); vibrate(20);
-  addLog('Telegraph: ' + C.NOTCH_LABEL[i]);
+  addLog(t('telegraph', L.notch[i]));
 }
 
 const ptrs = new Map();
@@ -272,13 +268,14 @@ cv.addEventListener('pointerdown', e => {
   const [spx, spy] = speakerXY();
   if (Math.hypot(e.clientX - spx, e.clientY - spy) < 22) { setMuted(!muted); return; }
   if (H > W) return;
+  if (S.state === 'lang' || S.state === 'title') { const b = hitBtn(e.clientX, e.clientY); if (b) { click(); b.act(); return; } if (S.state === 'lang') return; }
   if (S.state === 'title' || S.state === 'wrecked') { if (S.state === 'wrecked') reset(); enterPort(HOME, true); return; }
   if (S.state === 'port') { portPress(e.clientX, e.clientY); return; }
   const r = R(), x = e.clientX, y = e.clientY;
   if (Math.hypot(x, y - H) < r + 30) ptrs.set(e.pointerId, { kind: 'drum', last: Math.atan2(y - H, x) });
   else if (Math.hypot(x - W, y - H) < r + 30) {
     const now = performance.now();
-    if (now - S.lastWheelTap < C.DOUBLE_TAP_MS) { S.wheelReset = true; S.lastWheelTap = -1; click(); vibrate(15); addLog('Helmsman: Midships.'); }
+    if (now - S.lastWheelTap < C.DOUBLE_TAP_MS) { S.wheelReset = true; S.lastWheelTap = -1; click(); vibrate(15); addLog(t('midships')); }
     else { S.lastWheelTap = now; S.wheelReset = false; }
     ptrs.set(e.pointerId, { kind: 'wheel', last: Math.atan2(y - H, x - W), moved: 0 });
   }
@@ -330,7 +327,7 @@ function update(dt) {
   S.t += dt;
   if (S.answerAt >= 0 && S.t >= S.answerAt) {
     S.engine = S.ordered; S.answerAt = -1; bell();
-    addLog('Engine room answers: ' + C.NOTCH_LABEL[S.engine]);
+    addLog(t('answers', L.notch[S.engine]));
   }
   const drumHeld = [...ptrs.values()].some(p => p.kind === 'drum');
   if (!drumHeld) { const tgt = drumForNotch(S.drumNotch); S.drum += (tgt - S.drum) * Math.min(1, dt * 12); }
@@ -345,7 +342,7 @@ function update(dt) {
   else target = S.engine > 2 ? C.SAIL_SPEED : 0;
   S.v += (target - S.v) * (1 - Math.exp(-C.SPEED_RESPONSE * dt));
   const frac = S.coal / C.COAL_START;
-  for (const [th, txt] of COAL_MSGS) if (frac <= th && !S.msgsDone.has(th)) { S.msgsDone.add(th); addLog(txt, true); vibrate(40); }
+  COAL_MSGS.forEach((th, k) => { if (frac <= th && !S.msgsDone.has(th)) { S.msgsDone.add(th); addLog(L.coal[k], true); vibrate(40); } });
   const eff = Math.max(-1, Math.min(1, S.v / 60));
   const gust = (Math.sin(S.t * 0.27) * 0.6 + Math.sin(S.t * 0.83 + 2) * 0.4) * C.GUST_YAW * Math.max(0.3, Math.min(1, Math.abs(S.v) / 40));
   S.h = (S.h + (rudder * C.TURN_MAX * eff + gust) * dt + 360) % 360;
@@ -357,10 +354,10 @@ function update(dt) {
     if (S.t - S.lastScrape > 1.2 && sp > 6) {
       S.hull = Math.max(0, S.hull - (2 + sp * 0.12)); S.lastScrape = S.t;
       S.shake = 0.4; thud(); vibrate([60, 40, 90]);
-      addLog('Bosun: We touched the bottom! Hull ' + Math.round(S.hull) + '%.', true);
+      addLog(t('bottom', Math.round(S.hull)), true);
     }
     S.v = -S.v * 0.2;
-    if (S.hull <= 0) { S.state = 'wrecked'; GOODS.forEach(g => { S.hold[g.id] = 0; S.paid[g.id] = 0; }); addLog('She is holed and settling. Abandon ship.', true); }
+    if (S.hull <= 0) { S.state = 'wrecked'; GOODS.forEach(g => { S.hold[g.id] = 0; S.paid[g.id] = 0; }); addLog(t('holed'), true); }
   } else { S.x = nx; S.y = ny; }
   S.shake = Math.max(0, S.shake - dt);
   for (const p of PORTS) {
@@ -368,9 +365,9 @@ function update(dt) {
     if (p === dest) {
       if (d < C.DOCK_RADIUS_KM * K) {
         if (Math.abs(S.v) <= C.DOCK_MAX_SPEED) { whistle(); bell(); enterPort(dest.name); return; }
-        else if (S.t - S.warnedFast > 4) { S.warnedFast = S.t; addLog('Harbourmaster: Too fast! Slow her down to moor.', true); }
+        else if (S.t - S.warnedFast > 4) { S.warnedFast = S.t; addLog(t('tooFast'), true); }
       }
-    } else if (!MARKETS[p.name] && d < 1.1 * K && !S.passed.has(p.name)) { S.passed.add(p.name); addLog('Passing ' + p.name + '.'); }
+    } else if (!MARKETS[p.name] && d < 1.1 * K && !S.passed.has(p.name)) { S.passed.add(p.name); addLog(t('passing', p.name)); }
   }
   S.smokeT -= dt;
   if (S.coal > 0 && S.smokeT <= 0) {
@@ -478,7 +475,7 @@ function compassDial(x, y, r, h) {
   glass(x, y, r);
   // fixed lubber line: the ship's head is always at the top of the dial
   ctx.fillStyle = '#f2d27a'; ctx.beginPath(); ctx.moveTo(x, y - r + 3); ctx.lineTo(x - 3.5, y - r - 4); ctx.lineTo(x + 3.5, y - r - 4); ctx.fill();
-  hudLabel(x, y + r + 18, 'HDG ' + String(Math.round(h) % 360).padStart(3, '0') + '°');
+  hudLabel(x, y + r + 18, L.hdg + ' ' + String(Math.round(h) % 360).padStart(3, '0') + '°');
 }
 // ---- brass gauges along the top edge (angles in degrees, clockwise from straight up)
 function polar(x, y, a, d) { return [x + Math.sin(rad(a)) * d, y - Math.cos(rad(a)) * d]; }
@@ -516,7 +513,7 @@ function needle(x, y, len, a, col) {
   ctx.fillStyle = h; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 7); ctx.fill();
 }
 function hudLabel(x, y, t, col) {
-  ctx.font = '9px Georgia, serif'; ctx.textAlign = 'center';
+  fitText(t, 64, 9, ''); ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillText(t, x + 0.7, y + 0.7);
   ctx.fillStyle = col || '#f3e6bf'; ctx.fillText(t, x, y);
 }
@@ -534,7 +531,7 @@ function coalDial(x, y, r) {
   needle(x, y, r - 4, -120 + 240 * f, low ? '#a3281a' : '#1f1a14');
   glass(x, y, r);
   const blink = low && f > 0 && Math.floor(S.t * 2) % 2 === 0;
-  hudLabel(x, y + r + 18, 'COAL ' + S.coal.toFixed(0), low ? (blink ? '#ffb39e' : '#e07a62') : null);
+  hudLabel(x, y + r + 18, L.coalHud + ' ' + S.coal.toFixed(0), low ? (blink ? '#ffb39e' : '#e07a62') : null);
 }
 function speedDial(x, y, r) {
   bezel(x, y, r);
@@ -546,7 +543,7 @@ function speedDial(x, y, r) {
   ctx.fillStyle = '#b8913f'; ctx.beginPath(); ctx.arc(bx, by, 1.8, 0, 7); ctx.fill();
   needle(x, y, r - 4, ang(kn), astern ? '#a3281a' : '#1f1a14');
   glass(x, y, r);
-  hudLabel(x, y + r + 18, (astern ? 'ASTERN ' : '') + kn.toFixed(1) + ' KN', astern ? '#e39a86' : null);
+  hudLabel(x, y + r + 18, (astern ? L.asternHud + ' ' : '') + kn.toFixed(1) + ' ' + L.kn, astern ? '#e39a86' : null);
 }
 function hullDial(x, y, r) {
   bezel(x, y, r);
@@ -564,7 +561,7 @@ function hullDial(x, y, r) {
   }
   ctx.restore();
   glass(x, y, r);
-  hudLabel(x, y + r + 18, 'HULL ' + Math.round(S.hull) + '%', f <= 0.3 ? '#e39a86' : null);
+  hudLabel(x, y + r + 18, L.hull + ' ' + Math.round(S.hull) + '%', f <= 0.3 ? '#e39a86' : null);
 }
 function gauges() {
   ctx.save(); ctx.globalAlpha = C.HUD_ALPHA;
@@ -607,9 +604,9 @@ function drumCtl() {
     ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2);
     ctx.fillStyle = i > 2 ? '#f2d27a' : i < 2 ? '#e39a86' : '#eee';
     ctx.font = 'bold ' + Math.round(hr * 0.55) + 'px Georgia, serif'; ctx.textAlign = 'center';
-    ctx.fillText(C.NOTCH_HOLE[i], 0, hr * 0.2);
+    fitText(L.hole[i], hr * 1.9, Math.round(hr * 0.55), 'bold '); ctx.fillText(L.hole[i], 0, hr * 0.2);
     ctx.font = Math.round(hr * 0.42) + 'px Georgia, serif';
-    if (i !== 2) ctx.fillText(i > 2 ? 'AHEAD' : 'ASTERN', 0, hr * 0.75);
+    if (i !== 2) { const w2 = i > 2 ? L.ahead : L.astern; fitText(w2, hr * 1.7, Math.round(hr * 0.42), ''); ctx.fillText(w2, 0, hr * 0.75); }
     ctx.restore();
   }
   // fixed lever from the corner, pointing at the order position
@@ -660,10 +657,25 @@ function logBook() {
   });
   ctx.restore();
 }
+// set ctx.font to the largest size <= size at which text fits maxW
+function fitText(text, maxW, size, style) {
+  let sz = size;
+  ctx.font = style + sz + 'px Georgia, serif';
+  while (sz > 7 && ctx.measureText(text).width > maxW) { sz--; ctx.font = style + sz + 'px Georgia, serif'; }
+  return sz;
+}
+// word wrap; Chinese and Japanese have no spaces, so they break between characters
+const CJK = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef\u3000-\u303f]/;
 function wrap(text, maxW) {
-  const words = text.split(' '), lines = []; let cur = '';
-  words.forEach(w => { const t = cur ? cur + ' ' + w : w; if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; });
-  if (cur) lines.push(cur); return lines;
+  const toks = text.match(/[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef\u3000-\u303f]|[^\s\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef\u3000-\u303f]+|\s+/g) || [];
+  const lines = []; let cur = '';
+  toks.forEach(w => {
+    const tt = cur + w;
+    // CJK punctuation never starts a line
+    if (ctx.measureText(tt.trim()).width > maxW && cur.trim() && !/^[。、，．！？：；）」』]/.test(w)) { lines.push(cur.trim()); cur = /^\s+$/.test(w) ? '' : w; }
+    else cur = tt;
+  });
+  if (cur.trim()) lines.push(cur.trim()); return lines;
 }
 function paper(text, size) {
   const w = Math.min(W - 60, 420);
@@ -680,18 +692,32 @@ function paper(text, size) {
 function overlay() {
   if (S.state === 'port') { portScreen(); return; }
   ctx.fillStyle = 'rgba(5,15,20,0.4)'; ctx.fillRect(0, 0, W, H);
-  if (S.state === 'title') paper('TRIESTE, 1869\nYou own a small coastal steamer and ' + C.START_MONEY + ' florins.\nBuy cheap in one port, sell dear in the other. Coal costs money: the faster you run, the more you burn.\n\nLeft corner: spin the telegraph drum. Set it and leave it.\nRight corner: the wheel stays where you leave it. Double tap: midships.\n\nTap to go to the market', 14);
-  if (S.state === 'wrecked') paper('WRECKED\nShe is holed on the rocks. The cargo is lost.\nVoyages made: ' + S.voyages + '. Purse: ' + Math.floor(S.money) + ' fl.\n\nTap to start again', 14);
+  S.btns = [];
+  if (S.state === 'lang') { langScreen(); return; }
+  if (S.state === 'title') { paper(t('title', C.START_MONEY), 14); btn(10, 10, 150, 32, L.lang + ': ' + L.name, true, () => { S.state = 'lang'; }, false); }
+  if (S.state === 'wrecked') paper(t('wrecked', S.voyages, Math.floor(S.money)), 14);
+}
+// language picker: a grid of buttons, each in its own language
+function langScreen() {
+  ctx.fillStyle = 'rgba(5,15,20,0.6)'; ctx.fillRect(0, 0, W, H);
+  const cols = 3, rows = Math.ceil(LANG_ORDER.length / cols), bw = Math.min(180, (W - 40) / cols - 10), bh = Math.min(40, (H - 40) / rows - 8);
+  const x0 = (W - cols * (bw + 10) + 10) / 2, y0 = (H - rows * (bh + 8) + 8) / 2;
+  LANG_ORDER.forEach((code, i) => {
+    const x = x0 + (i % cols) * (bw + 10), y = y0 + Math.floor(i / cols) * (bh + 8);
+    btn(x, y, bw, bh, LANGS[code].name, true, () => { langCode = setLang(code); S.state = 'title'; }, false);
+    if (code === langCode) { ctx.strokeStyle = '#f2d27a'; ctx.lineWidth = 2.5; rrect(x - 2, y - 2, bw + 4, bh + 4, 6); ctx.stroke(); }
+  });
 }
 // ---- purse and hold, top-left while at sea
 function purse() {
-  if (S.state === 'title' || S.state === 'port') return;
+  if (S.state === 'title' || S.state === 'port' || S.state === 'lang') return;
   ctx.save(); ctx.globalAlpha = 0.8;
-  ctx.fillStyle = 'rgba(11,26,36,0.5)'; rrect(8, 8, 104, 36, 6); ctx.fill();
+  ctx.font = '10px Georgia, serif'; const pwid = Math.max(104, ctx.measureText(L.hold + ' 20/20').width + 20);
+  ctx.fillStyle = 'rgba(11,26,36,0.5)'; rrect(8, 8, pwid, 36, 6); ctx.fill();
   ctx.textAlign = 'left'; ctx.fillStyle = '#f2d27a'; ctx.font = 'bold 14px Georgia, serif';
   ctx.fillText(Math.floor(S.money) + ' fl', 16, 25);
   ctx.fillStyle = '#f3e6bf'; ctx.font = '10px Georgia, serif';
-  ctx.fillText('Hold ' + holdUsed() + '/' + C.HOLD, 16, 38);
+  ctx.fillText(L.hold + ' ' + holdUsed() + '/' + C.HOLD, 16, 38);
   ctx.restore();
 }
 function rrect(x, y, w, h, r) {
@@ -701,7 +727,7 @@ function rrect(x, y, w, h, r) {
 function btn(x, y, w, h, label, ok, act, repeat) {
   ctx.fillStyle = ok ? '#7a4e25' : 'rgba(122,78,37,0.22)'; rrect(x, y, w, h, 5); ctx.fill();
   ctx.strokeStyle = ok ? '#c9a24e' : 'rgba(168,132,63,0.4)'; ctx.lineWidth = 1.2; ctx.stroke();
-  ctx.fillStyle = ok ? '#f6ead0' : 'rgba(59,45,23,0.45)'; ctx.font = 'bold 12px Georgia, serif'; ctx.textAlign = 'center';
+  ctx.fillStyle = ok ? '#f6ead0' : 'rgba(59,45,23,0.45)'; fitText(label, w - 6, 12, 'bold '); ctx.textAlign = 'center';
   ctx.fillText(label, x + w / 2, y + h / 2 + 4);
   S.btns.push({ x, y, w, h, ok, act, repeat });
 }
@@ -714,53 +740,54 @@ function portScreen() {
   ctx.fillStyle = '#efe4c6'; ctx.fillRect(px, py, pw, ph);
   ctx.strokeStyle = '#a8843f'; ctx.lineWidth = 1; ctx.strokeRect(px + 5, py + 5, pw - 10, ph - 10);
   ctx.textAlign = 'left'; ctx.fillStyle = '#33260f'; ctx.font = 'bold 17px Georgia, serif';
-  ctx.fillText(S.port.toUpperCase() + ', THE QUAY', px + 16, py + 27);
+  fitText(t('quay', S.port.toUpperCase()), pw * 0.6, 17, 'bold '); ctx.fillText(t('quay', S.port.toUpperCase()), px + 16, py + 27);
   ctx.textAlign = 'right'; ctx.font = 'italic 12px Georgia, serif'; ctx.fillStyle = '#6b5a3a';
-  ctx.fillText(clock() + ', voyage ' + (S.voyages + 1), px + pw - 16, py + 26);
+  ctx.fillText(t('voyage', clock(), S.voyages + 1), px + pw - 16, py + 26);
   ctx.textAlign = 'left'; ctx.font = '13px Georgia, serif'; ctx.fillStyle = '#33260f';
-  ctx.fillText('Purse ' + Math.floor(S.money) + ' fl     Hold ' + holdUsed() + '/' + C.HOLD + '     Bunker ' + Math.floor(S.coal) + '/' + C.COAL_START + '     Hull ' + Math.round(S.hull) + '%', px + 16, py + 47);
+  const stl = t('status', Math.floor(S.money), holdUsed() + '/' + C.HOLD, Math.floor(S.coal) + '/' + C.COAL_START, Math.round(S.hull)); fitText(stl, pw - 32, 13, ''); ctx.fillText(stl, px + 16, py + 47);
   const rows = GOODS.length + 1 + (m.repair ? 1 : 0), top = py + 72, foot = 50;
   const rh = Math.min(40, (py + ph - foot - top) / rows), bw = 58, bh = Math.min(30, rh - 6);
   const cx = { name: px + 16, buy: px + pw * 0.30, sell: px + pw * 0.40, seen: px + pw * 0.51, hold: px + pw * 0.60 };
   const sellX = px + pw - 16 - bw * 2 - 8, buyX = px + pw - 16 - bw;
   ctx.font = 'italic 11px Georgia, serif'; ctx.fillStyle = '#6b5a3a'; ctx.textAlign = 'left';
-  ctx.fillText('Goods', cx.name, top - 6); ctx.textAlign = 'right';
-  ctx.fillText('Buy', cx.buy, top - 6); ctx.fillText('Sell', cx.sell, top - 6); ctx.fillText('In ' + other, cx.seen + 18, top - 6);
-  ctx.textAlign = 'left'; ctx.fillText('Aboard', cx.hold, top - 6);
+  const head = (s, x, max) => { fitText(s, max, 11, 'italic '); ctx.fillText(s, x, top - 6); };
+  head(L.goods, cx.name, pw * 0.2); ctx.textAlign = 'right';
+  head(L.buy, cx.buy, pw * 0.09); head(L.sell, cx.sell, pw * 0.09); head(t('inPort', other), cx.seen + 18, pw * 0.1);
+  ctx.textAlign = 'left'; head(L.aboard, cx.hold, sellX - cx.hold - 6);
   ctx.strokeStyle = 'rgba(168,132,63,0.6)'; ctx.beginPath(); ctx.moveTo(px + 12, top - 1); ctx.lineTo(px + pw - 12, top - 1); ctx.stroke();
   const row = (i, name, bp, sp, seen, seenGood, aboard) => {
     const y = top + i * rh, mid = y + rh / 2 + 5;
     if (i % 2) { ctx.fillStyle = 'rgba(168,132,63,0.1)'; ctx.fillRect(px + 8, y, pw - 16, rh); }
-    ctx.textAlign = 'left'; ctx.fillStyle = '#33260f'; ctx.font = 'bold 14px Georgia, serif'; ctx.fillText(name, cx.name, mid);
+    ctx.textAlign = 'left'; ctx.fillStyle = '#33260f'; fitText(name, cx.buy - cx.name - 40, 14, 'bold '); ctx.fillText(name, cx.name, mid);
     ctx.textAlign = 'right'; ctx.font = '14px Georgia, serif';
     ctx.fillText(bp, cx.buy, mid); ctx.fillText(sp, cx.sell, mid);
     ctx.fillStyle = seenGood ? '#2f6b2a' : '#8a7a5a'; ctx.font = (seenGood ? 'bold ' : '') + '13px Georgia, serif'; ctx.fillText(seen, cx.seen + 18, mid);
-    ctx.textAlign = 'left'; ctx.fillStyle = '#33260f'; ctx.font = '13px Georgia, serif'; ctx.fillText(aboard, cx.hold, mid);
+    ctx.textAlign = 'left'; ctx.fillStyle = '#33260f'; fitText(aboard, sellX - cx.hold - 6, 13, ''); ctx.fillText(aboard, cx.hold, mid);
     return y + (rh - bh) / 2;
   };
   GOODS.forEach((g, i) => {
     const bp = buyPrice(g.id), q = S.hold[g.id], there = S.seen[other][g.id];
-    const by = row(i, g.name, bp, sellPrice(g.id), there, there > bp, q ? q + (q ? '  (paid ' + Math.round(S.paid[g.id] / q) + ')' : '') : '-');
-    btn(sellX, by, bw, bh, 'SELL', q > 0, () => sell(g.id), true);
-    btn(buyX, by, bw, bh, 'BUY', S.money >= bp && holdUsed() < C.HOLD, () => buy(g.id), true);
+    const by = row(i, L.g[g.id], bp, sellPrice(g.id), there, there > bp, q ? q + '  (' + t('paid', Math.round(S.paid[g.id] / q)) + ')' : '-');
+    btn(sellX, by, bw, bh, L.bSell, q > 0, () => sell(g.id), true);
+    btn(buyX, by, bw, bh, L.bBuy, S.money >= bp && holdUsed() < C.HOLD, () => buy(g.id), true);
   });
   let i = GOODS.length;
-  const cy = row(i, 'Coal', S.coalPrice, '-', S.seen[other].coal, false, 'bunker ' + Math.floor(S.coal) + '/' + C.COAL_START);
+  const cy = row(i, L.coalRow, S.coalPrice, '-', S.seen[other].coal, false, t('bunker', Math.floor(S.coal) + '/' + C.COAL_START));
   const roomCoal = S.coal <= C.COAL_START - 1 && S.money >= S.coalPrice;
-  btn(sellX, cy, bw, bh, 'FILL', roomCoal, fillCoal, false);
-  btn(buyX, cy, bw, bh, 'BUY', roomCoal, buyCoal, true);
+  btn(sellX, cy, bw, bh, L.bFill, roomCoal, fillCoal, false);
+  btn(buyX, cy, bw, bh, L.bBuy, roomCoal, buyCoal, true);
   if (m.repair) {
     i++;
     const cost = C.REPAIR_COST * C.REPAIR_STEP;
-    const ry = row(i, 'Hull repair', cost, '-', '', false, Math.round(S.hull) + '%  (+' + C.REPAIR_STEP + '% a go)');
-    btn(buyX, ry, bw, bh, 'MEND', S.hull < C.HULL_START && S.money >= cost, repair, true);
+    const ry = row(i, L.repair, cost, '-', '', false, Math.round(S.hull) + '%  (' + t('aGo', C.REPAIR_STEP) + ')');
+    btn(buyX, ry, bw, bh, L.bMend, S.hull < C.HULL_START && S.money >= cost, repair, true);
   }
   const fy = py + ph - foot + 8, fw = Math.min(280, pw * 0.5);
   ctx.textAlign = 'left'; ctx.font = 'italic 12px Georgia, serif'; ctx.fillStyle = '#6b5a3a';
-  ctx.fillText(holdUsed() ? 'Green: ' + other + ' paid more than you pay here.' : 'The hold is empty. Green: ' + other + ' paid more.', px + 16, fy + 22);
-  btn(px + pw - 16 - fw, fy, fw, 34, 'CAST OFF FOR ' + other.toUpperCase(), true, castOff, false);
+  const foot2 = holdUsed() ? t('footFull', other) : t('footEmpty', other); fitText(foot2, pw - fw - 48, 12, 'italic '); ctx.fillText(foot2, px + 16, fy + 22);
+  btn(px + pw - 16 - fw, fy, fw, 34, t('bCast', other.toUpperCase()), true, castOff, false);
 }
-function rotateHint() { ctx.fillStyle = 'rgba(5,15,20,0.85)'; ctx.fillRect(0, 0, W, H); paper('Turn your phone sideways', 16); }
+function rotateHint() { ctx.fillStyle = 'rgba(5,15,20,0.85)'; ctx.fillRect(0, 0, W, H); paper(t('rotate'), 16); }
 
 // ===================== LOOP =====================
 reset();
@@ -772,7 +799,7 @@ function frame(now) {
   update(dt); draw(); requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.DBG = { get S() { return S; }, C, enterPort, castOff, buy, sell };
+window.DBG = { get S() { return S; }, C, enterPort, castOff, buy, sell, setLang: c => { langCode = setLang(c); } };
 </script>
 </body>
 </html>
