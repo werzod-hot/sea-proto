@@ -41,7 +41,7 @@ const C = {
   START_CLOCK_MIN: 6 * 60,
   CORNER_R: 0.46,         // radius of the wheel and drum, share of screen height (only a quarter is visible)
   HUD_ALPHA: 0.85,
-  VOL: { engine: 0.55, sea: 0.35, telegraph: 0.7, bell: 0.6, click: 0.5, wheelClick: 0.45, bump: 1, whistle: 0.6 },
+  VOL: { engine: 0.55, sea: 0.35, telegraph: 0.7, bell: 0.6, click: 0.5, wheelClick: 0.45, bump: 1, whistle: 0.6, gun: 0.9 },
   LOOP_PAD: 0.1,
   WHEEL_CLICK_EVERY: 0.26, // rad of wheel turn between pawl clicks (about 15 deg)
   WHEEL_CLICK_PITCH: 0.7,  // lower than the telegraph drum click
@@ -54,6 +54,25 @@ const C = {
   PRICE_DRIFT: 0.1,       // on every arrival prices move up to 10% either way
   REPAIR_COST: 4,         // fl per 1% of hull, home port only
   REPAIR_STEP: 5,
+  // ---- combat slice (docs/D_combat_slice.md): world px, seconds, degrees
+  PIRATE_EVERY_VOYAGE: true, // test build: a pirate meets you on every voyage
+  PIRATE_AFTER: 4,        // s after casting off
+  PIRATE_DIST: 1300,      // spawn distance, toward the destination
+  CREW: 14,               // our crew; topped up again on mooring (slice simplification)
+  EN_HULL: 70, EN_CREW: 9,
+  EN_SPEED: 100, EN_TURN: 40, EN_KEEP: 360, EN_RELOAD: 3.8, EN_SPREAD: 8, EN_GRAPE: 0.4, EN_FLEE_HULL: 20,
+  GIVE_UP_DIST: 2400,     // the pirate breaks off past this range
+  SLOW: 0.25, SLOW_MAX: 5, // time scale while FIRE is held, and the longest slow-down in real seconds
+  RELOAD: 3,              // s per broadside with a full crew; fewer hands load slower
+  GUN_RANGE: 480, GRAPE_RANGE: 300, ARC: 40, // the gun bears up to ARC deg either side of the beam
+  SHOT_SPEED: 850, BALL_SPREAD: 3, GRAPE_N: 10, GRAPE_SPREAD: 14,
+  BALL_DMG: 9, HIT_R: 60,
+  ROLL_PERIOD: 3.4, ROLL_ZONE: 0.5, // |roll| above ROLL_ZONE counts as up-roll or down-roll
+  ZONES: { deck: { hull: 0.5, crew: 2, stun: 0.45 }, water: { hull: 2, crew: 0, stun: 0.4 }, mid: { hull: 1, crew: 1, stun: 0 } }, // up-roll: deck, crew, engine; down-roll: waterline, steering
+  GRAPE_HIT: 0.55, GRAPE_HULL: 0.4, // chance a canister ball takes a man down; hull damage per ball
+  ENGINE_STUN: 5, RUDDER_STUN: 4,
+  RAM_R: 125, RAM_MIN: 20, RAM_K: 0.2, RAM_SELF: 0.35, RAM_COMBO: 2, // damage = closing speed * RAM_K, x COMBO when her engine is out
+  BOARD_R: 175, BOARD_SPEED: 45, PRIZE: [150, 260], PRIZE_CARGO: 6,
 };
 
 // Gulf of Trieste, rough and compressed (km, x east, y south). Land is inside the polygon.
@@ -130,7 +149,10 @@ function reset() {
     log: [], msgsDone: new Set(), passed: new Set(),
     wake: [], smoke: [], shake: 0, lastScrape: -9, warnedFast: -9, smokeT: 0, wakeT: 0,
     money: C.START_MONEY, hold: {}, paid: {}, price: {}, coalPrice: 0, port: HOME, seen: {}, voyages: 0, btns: [], press: null,
+    crew: C.CREW, stunE: 0, stunR: 0, jam: 0, reload: 0, reloadMax: 1, ammo: 'ball', shots: [], fx: [], slow: 1, slowFor: 0,
+    roll: 0, recoil: 0, recoilSide: 1, lastRam: -9, voyT: 0, pirateMet: false, hintAt: 0, hinted: 0, lost: null, langBack: null,
   };
+  E = null;
   GOODS.forEach(g => { S.hold[g.id] = 0; S.paid[g.id] = 0; });
   // a price list from the newspaper: what each port paid last
   for (const n in MARKETS) { S.seen[n] = { coal: MARKETS[n].coal }; GOODS.forEach(g => S.seen[n][g.id] = Math.round(MARKETS[n].prices[g.id] * (1 - C.SPREAD))); }
@@ -156,6 +178,9 @@ function enterPort(name, first) {
   // she lies at the quay, engine stopped, ready to leave by the harbour mouth
   S.v = 0; S.wheel = 0; S.wheelReset = false; S.ordered = S.engine = S.drumNotch = 2; S.drum = drumForNotch(2); S.answerAt = -1;
   S.x = m.depart.x * K; S.y = m.depart.y * K; S.h = m.depart.h; S.wake = []; S.smoke = [];
+  if (E && E.mode === 'attack' && !first) addLog(t('giveUp'));
+  E = null; S.shots = []; S.fx = []; S.stunE = S.stunR = 0; S.reload = 0; S.slow = 1;
+  if (S.crew < C.CREW) { S.crew = C.CREW; if (!first) addLog(t('hands', C.CREW)); }
   if (!first) { S.voyages++; addLog(t('moored', name, Math.floor(S.money)), true); }
   else addLog(t('mooredFirst', name, otherPort(name)));
 }
@@ -181,7 +206,7 @@ function repair() {
 }
 function castOff() {
   dest = PORTS.find(p => p.name === otherPort(S.port));
-  S.state = 'sail'; S.press = null; S.msgsDone = new Set(); S.passed = new Set();
+  S.state = 'sail'; S.press = null; S.msgsDone = new Set(); S.passed = new Set(); S.voyT = 0; S.pirateMet = false; E = null;
   addLog(t('castOff', S.port, dest.name)); whistle();
   return true;
 }
@@ -271,6 +296,13 @@ cv.addEventListener('pointerdown', e => {
   if (S.state === 'lang' || S.state === 'title') { const b = hitBtn(e.clientX, e.clientY); if (b) { click(); b.act(); return; } if (S.state === 'lang') return; }
   if (S.state === 'title' || S.state === 'wrecked') { if (S.state === 'wrecked') reset(); enterPort(HOME, true); return; }
   if (S.state === 'port') { portPress(e.clientX, e.clientY); return; }
+  if (S.state === 'sail') {
+    const b = hitBtn(e.clientX, e.clientY); if (b) { click(); b.act(); return; }
+    const f = FIRE();
+    if (E && E.mode !== 'sunk' && Math.hypot(e.clientX - f.x, e.clientY - f.y) < f.r + 12) {
+      ptrs.set(e.pointerId, { kind: 'fire' }); try { cv.setPointerCapture(e.pointerId); } catch (_) {} return;
+    }
+  }
   const r = R(), x = e.clientX, y = e.clientY;
   if (Math.hypot(x, y - H) < r + 30) ptrs.set(e.pointerId, { kind: 'drum', last: Math.atan2(y - H, x) });
   else if (Math.hypot(x - W, y - H) < r + 30) {
@@ -283,7 +315,7 @@ cv.addEventListener('pointerdown', e => {
   try { cv.setPointerCapture(e.pointerId); } catch (_) {}
 });
 cv.addEventListener('pointermove', e => {
-  const p = ptrs.get(e.pointerId); if (!p) return;
+  const p = ptrs.get(e.pointerId); if (!p || p.kind === 'fire') return;
   const cx = p.kind === 'drum' ? 0 : W;
   const a = Math.atan2(e.clientY - H, e.clientX - cx);
   let d = a - p.last; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; p.last = a;
@@ -300,6 +332,8 @@ cv.addEventListener('pointermove', e => {
 function up(e) {
   const p = ptrs.get(e.pointerId); ptrs.delete(e.pointerId); S.press = null;
   if (p && p.kind === 'drum') order(notchAtDrum(S.drum));
+  // the gun fires on release; a cancelled touch just drops the aim
+  if (p && p.kind === 'fire' && e.type === 'pointerup' && S.state === 'sail' && !playerFire()) tone(180, 0.1, 0.12, 0, 'square');
 }
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 // on phones only pointerup/touchend count as a user gesture, so sound and fullscreen start here
@@ -307,6 +341,7 @@ function gesture() { audio(); fullscreen(); }
 cv.addEventListener('pointerup', gesture); addEventListener('touchend', gesture, { passive: true }); addEventListener('click', gesture);
 addEventListener('keydown', e => {
   keys[e.key] = true; audio();
+  if (S.state === 'lang') return;
   if (S.state !== 'sail') {
     if (e.key === ' ' || e.key === 'Enter') {
       if (S.state === 'port') castOff();
@@ -314,6 +349,8 @@ addEventListener('keydown', e => {
     }
     return;
   }
+  if (e.key === 'f') playerFire();
+  if (e.key === 'g') S.ammo = S.ammo === 'ball' ? 'grape' : 'ball';
   if (e.key === 'w' || e.key === 's') {
     const n = Math.max(0, Math.min(5, S.drumNotch + (e.key === 'w' ? 1 : -1)));
     S.drumNotch = n; click(); order(n);
@@ -322,9 +359,16 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { keys[e.key] = false; });
 
 // ===================== UPDATE =====================
-function update(dt) {
+function update(dtReal) {
   if (S.state !== 'sail') return;
+  // holding FIRE with the gun loaded slows time, up to SLOW_MAX real seconds
+  const aim = aiming() && E && E.mode !== 'sunk' && S.reload <= 0;
+  S.slowFor = aim ? S.slowFor + dtReal : 0;
+  S.slow += ((aim && S.slowFor < C.SLOW_MAX ? C.SLOW : 1) - S.slow) * Math.min(1, dtReal * 12);
+  const dt = dtReal * S.slow;
   S.t += dt;
+  S.roll = rollOf(S.t, 0); S.recoil = Math.max(0, S.recoil - dt * 4);
+  S.stunE = Math.max(0, S.stunE - dt); S.stunR = Math.max(0, S.stunR - dt); S.reload = Math.max(0, S.reload - dt);
   if (S.answerAt >= 0 && S.t >= S.answerAt) {
     S.engine = S.ordered; S.answerAt = -1; bell();
     addLog(t('answers', L.notch[S.engine]));
@@ -336,10 +380,11 @@ function update(dt) {
   if (keys.a || keys.d) S.wheelReset = false;
   // the wheel stays where it was left; a double tap sends it back to midships
   if (S.wheelReset) { const r = C.WHEEL_RESET_SPEED * dt; if (Math.abs(S.wheel) <= r) { S.wheel = 0; S.wheelReset = false; } else S.wheel -= Math.sign(S.wheel) * r; }
-  const rudder = S.wheel / C.WHEEL_LOCK;
+  const rudder = S.stunR > 0 ? S.jam : S.wheel / C.WHEEL_LOCK;   // a jammed rudder stays where it was hit
   let target;
-  if (S.coal > 0) { target = C.NOTCH_SPEED[S.engine]; S.coal = Math.max(0, S.coal - C.NOTCH_COAL[S.engine] * dt); }
-  else target = S.engine > 2 ? C.SAIL_SPEED : 0;
+  const eng = S.stunE > 0 ? 2 : S.engine;   // a hit engine stops whatever the telegraph says
+  if (S.coal > 0) { target = C.NOTCH_SPEED[eng]; S.coal = Math.max(0, S.coal - C.NOTCH_COAL[eng] * dt); }
+  else target = eng > 2 ? C.SAIL_SPEED : 0;
   S.v += (target - S.v) * (1 - Math.exp(-C.SPEED_RESPONSE * dt));
   const frac = S.coal / C.COAL_START;
   COAL_MSGS.forEach((th, k) => { if (frac <= th && !S.msgsDone.has(th)) { S.msgsDone.add(th); addLog(L.coal[k], true); vibrate(40); } });
@@ -360,6 +405,13 @@ function update(dt) {
     if (S.hull <= 0) { S.state = 'wrecked'; GOODS.forEach(g => { S.hold[g.id] = 0; S.paid[g.id] = 0; }); addLog(t('holed'), true); }
   } else { S.x = nx; S.y = ny; }
   S.shake = Math.max(0, S.shake - dt);
+  S.voyT += dt;
+  if (C.PIRATE_EVERY_VOYAGE && !E && !S.pirateMet && S.voyT > C.PIRATE_AFTER) S.pirateMet = spawnPirate();
+  if (S.hintAt && S.t > S.hintAt) { S.hintAt = 0; addLog(t('rollHint')); }
+  if (E) enemyUpdate(dt);
+  if (E) contact();
+  shotsUpdate(dt); fxUpdate(dt);
+  if (S.state !== 'sail') return;
   for (const p of PORTS) {
     const d = Math.hypot(p.px - S.x, p.py - S.y);
     if (p === dest) {
@@ -390,9 +442,345 @@ function update(dt) {
   }
 }
 
+// ===================== COMBAT (slice: docs/D_combat_slice.md) =====================
+let E = null;                         // the pirate launch, or null
+const deg = r => r * 180 / Math.PI;
+const angDiff = (a, b) => ((a - b + 540) % 360) - 180;
+const bearing = (fx, fy, tx, ty) => (deg(Math.atan2(tx - fx, -(ty - fy))) + 360) % 360;
+function rollOf(time, ph) { return Math.sin(2 * Math.PI * time / C.ROLL_PERIOD + ph); }
+function zoneOf(r) { return r > C.ROLL_ZONE ? 'deck' : r < -C.ROLL_ZONE ? 'water' : 'mid'; }
+function openWater(x, y, r) { for (let a = 0; a < 6.28; a += 1.05) if (inLand(x + Math.cos(a) * r, y + Math.sin(a) * r)) return false; return !inLand(x, y); }
+function aiming() { for (const p of ptrs.values()) if (p.kind === 'fire') return true; return false; }
+function enemySide() { return angDiff(bearing(S.x, S.y, E.x, E.y), S.h) >= 0 ? 1 : -1; }   // +1: she is to starboard
+function reloadTime(crew, full, base) { return base * Math.min(3, full / Math.max(1, crew)); }  // fewer hands load slower
+function spawnPirate() {
+  const b0 = bearing(S.x, S.y, dest.px, dest.py);
+  for (let k = 0; k < 24; k++) {
+    const b = b0 + (k % 2 ? 1 : -1) * k * 12, d = C.PIRATE_DIST * (1 - k * 0.015);
+    const x = S.x + Math.sin(rad(b)) * d, y = S.y - Math.cos(rad(b)) * d;
+    if (!openWater(x, y, 150)) continue;
+    E = { x, y, h: bearing(x, y, S.x, S.y), v: C.EN_SPEED * 0.6, hull: C.EN_HULL, crew: C.EN_CREW, reload: C.EN_RELOAD,
+          stunE: 0, stunR: 0, mode: 'attack', ph: rnd(1, 5), roll: 0, flash: 0, sinkT: 0 };
+    addLog(t('pirate', (d / K).toFixed(1)), true); whistle(); vibrate([40, 60, 40]);
+    if (S.hinted < 2) { S.hinted++; S.hintAt = S.t + 6; }
+    return true;
+  }
+  return false;
+}
+// one broadside: a ball, or a fan of canister balls; hits are counted per volley and reported once
+function broadside(sh, tg, ammo, side, from) {
+  const grape = ammo === 'grape', beam = sh.h + 90 * side, range = grape ? C.GRAPE_RANGE : C.GUN_RANGE;
+  const d = Math.hypot(tg.x - sh.x, tg.y - sh.y), tt = d / C.SHOT_SPEED;
+  const tvx = Math.sin(rad(tg.h)) * tg.v, tvy = -Math.cos(rad(tg.h)) * tg.v;
+  let aim = bearing(sh.x, sh.y, tg.x + tvx * tt, tg.y + tvy * tt);
+  const off = angDiff(aim, beam);
+  if (Math.abs(off) > C.ARC) aim = beam + Math.sign(off) * C.ARC;   // the gun only bears so far
+  const zone = grape ? 'grape' : zoneOf(sh.roll), n = grape ? C.GRAPE_N : 1;
+  const spr = grape ? C.GRAPE_SPREAD : from === 'us' ? C.BALL_SPREAD : C.EN_SPREAD;
+  const v = { from, tg, zone, n, hits: 0, crew: 0, hull: 0, stun: null };
+  const bx = Math.sin(rad(beam)), by = -Math.cos(rad(beam)), mx = sh.x + bx * 25, my = sh.y + by * 25;
+  for (let i = 0; i < n; i++) {
+    const a = rad(aim + rnd(-spr, spr)), sp = C.SHOT_SPEED * (grape ? rnd(0.85, 1.1) : 1);
+    S.shots.push({ x: mx, y: my, vx: Math.sin(a) * sp, vy: -Math.cos(a) * sp, life: range / sp * (grape ? rnd(0.75, 1.1) : 1), tg, v, grape });
+  }
+  S.fx.push({ k: 'flash', x: mx + bx * 30, y: my + by * 30, a: 0, life: 0.16, r: grape ? 16 : 22 });
+  for (let i = 0; i < 7; i++) S.fx.push({ k: 'smoke', x: mx + bx * 20, y: my + by * 20, vx: bx * rnd(60, 220) + rnd(-40, 40), vy: by * rnd(60, 220) + rnd(-40, 40), a: 0, life: rnd(1.6, 2.6), r: rnd(7, 12) });
+  if (from === 'us') { S.shake = Math.max(S.shake, 0.7); S.recoil = 1; S.recoilSide = side; vibrate(35); }
+  gunSound(ammo, from === 'us' ? 1 : 0.5);
+}
+function playerFire() {
+  if (!E || E.mode === 'sunk' || S.reload > 0) return false;
+  broadside(S, E, S.ammo, enemySide(), 'us');
+  S.reload = S.reloadMax = reloadTime(S.crew, C.CREW, C.RELOAD);
+  return true;
+}
+function shotsUpdate(dt) {
+  S.shots = S.shots.filter(s => {
+    s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
+    const tg = s.tg, live = tg === S || (tg === E && E.mode !== 'sunk');
+    if (live && Math.hypot(tg.x - s.x, tg.y - s.y) < C.HIT_R) { hit(s); return false; }
+    if (inLand(s.x, s.y)) { chips(s.x, s.y, 3); resolve(s.v); return false; }
+    if (s.life <= 0) { splash(s.x, s.y, s.grape); resolve(s.v); return false; }
+    return true;
+  });
+}
+function hit(s) {
+  const tg = s.tg, v = s.v;
+  let hull, crew = 0;
+  if (s.grape) { hull = C.GRAPE_HULL; if (Math.random() < C.GRAPE_HIT) crew = 1; }
+  else {
+    const z = C.ZONES[v.zone]; hull = C.BALL_DMG * z.hull * rnd(0.8, 1.2); crew = Math.round(z.crew * rnd(0.5, 1.5));
+    if (Math.random() < z.stun) v.stun = v.zone === 'deck' ? 'engine' : 'rudder';
+  }
+  crew = Math.min(crew, tg.crew);
+  tg.hull = Math.max(0, tg.hull - hull); tg.crew -= crew;
+  v.hits++; v.hull += hull; v.crew += crew;
+  chips(s.x, s.y, s.grape ? 2 : 9);
+  if (crew) menOverboard(tg, crew);
+  if (tg === E) { E.flash = 0.15; if (!s.grape) floatTxt(E.x, E.y - 90, '-' + Math.round(hull), '#ffd9a0'); }
+  else { S.shake = Math.max(S.shake, 0.6); vibrate([50, 30, 50]); }
+  if (!s.grape) play('bump', C.VOL.bump * (tg === S ? 1 : 0.6), rnd(0.6, 0.8)) || noise(0.3, 0.4, 500, 'lowpass');
+  else noise(0.08, 0.15, 2500, 'highpass');
+  resolve(v);
+}
+function resolve(v) { if (--v.n > 0) return; report(v); }
+function report(v) {
+  if (!v.hits) return;
+  if (v.tg === S) {
+    if (S.state !== 'sail') return;
+    addLog(t('weHit', Math.round(S.hull), S.crew), true);
+    if (v.stun === 'engine') { S.stunE = C.ENGINE_STUN; addLog(t('ourEngine', C.ENGINE_STUN), true); }
+    if (v.stun === 'rudder') { S.stunR = C.RUDDER_STUN; S.jam = S.wheel / C.WHEEL_LOCK; addLog(t('ourRudder', C.RUDDER_STUN), true); }
+    checkUs();
+  } else if (v.tg === E) {
+    const pct = Math.round(E.hull / C.EN_HULL * 100);
+    addLog(v.zone === 'grape' ? t('grapeHit', v.crew) : v.zone === 'deck' ? t('hitDeck', v.crew) : v.zone === 'water' ? t('hitWater', pct) : t('hitMid', pct));
+    if (v.zone === 'grape' && v.crew) floatTxt(E.x, E.y - 90, '-' + v.crew + ' ☠', '#ffd9a0');
+    if (v.stun === 'engine') { E.stunE = C.ENGINE_STUN; addLog(t('enEngine', C.ENGINE_STUN), true); floatTxt(E.x, E.y - 150, '⚙ ' + C.ENGINE_STUN + 's', '#ff9a5a', 1.3); }
+    if (v.stun === 'rudder') { E.stunR = C.RUDDER_STUN; addLog(t('enRudder', C.RUDDER_STUN), true); floatTxt(E.x, E.y - 150, '⎈ ' + C.RUDDER_STUN + 's', '#ff9a5a', 1.3); }
+    checkThem();
+  }
+}
+function checkThem() {
+  if (!E || E.mode === 'sunk') return;
+  if (E.hull <= 0) { E.mode = 'sunk'; E.sinkT = 0; addLog(t('sunk'), true); chips(E.x, E.y, 30); splash(E.x, E.y, false); vibrate(120); return; }
+  if (E.crew <= 0 && E.mode !== 'struck') { E.crew = 0; E.mode = 'struck'; addLog(t('struck'), true); bell(); }
+  else if (E.mode === 'attack' && E.hull < C.EN_FLEE_HULL) { E.mode = 'flee'; addLog(t('flees'), true); }
+}
+function checkUs() {
+  if (S.state !== 'sail') return;
+  if (S.hull <= 0) lose('wrecked'); else if (S.crew <= 0) lose('taken');
+}
+function lose(key) {
+  S.state = 'wrecked'; S.lost = key; ptrs.clear();
+  GOODS.forEach(g => { S.hold[g.id] = 0; S.paid[g.id] = 0; });
+  if (key === 'wrecked') addLog(t('holed'), true);
+}
+function enemyUpdate(dt) {
+  const e = E;
+  e.roll = rollOf(S.t, e.ph); e.flash = Math.max(0, e.flash - dt);
+  if (e.mode === 'sunk') { e.sinkT += dt; if (e.sinkT > 3) E = null; return; }
+  e.stunE = Math.max(0, e.stunE - dt); e.stunR = Math.max(0, e.stunR - dt);
+  const d = Math.hypot(S.x - e.x, S.y - e.y), brg = bearing(e.x, e.y, S.x, S.y);
+  let want = e.h, spd = 0;
+  if (e.mode === 'attack') {
+    if (d > C.EN_KEEP * 1.5) { want = brg; spd = C.EN_SPEED; }
+    else {   // put the beam on us and circle at gun range
+      const a1 = brg + 90, a2 = brg - 90, pick = Math.abs(angDiff(a1, e.h)) < Math.abs(angDiff(a2, e.h)) ? a1 : a2, out = Math.sign(angDiff(pick, brg));
+      want = pick + (d < C.EN_KEEP * 0.7 ? out * 25 : d > C.EN_KEEP ? -out * 20 : 0);
+      spd = C.EN_SPEED * 0.7;
+    }
+    if (d > C.GIVE_UP_DIST) { addLog(t('giveUp')); E = null; return; }
+  } else if (e.mode === 'flee') {
+    want = brg + 180; spd = C.EN_SPEED * 1.1;
+    if (d > C.GIVE_UP_DIST) { addLog(t('giveUp')); E = null; return; }
+  }
+  if (e.stunE > 0 || e.mode === 'struck') spd = 0;
+  if (e.stunR <= 0 && e.mode !== 'struck') {
+    const tr = C.EN_TURN * dt * Math.min(1, Math.abs(e.v) / 40 + 0.25);
+    e.h = (e.h + Math.max(-tr, Math.min(tr, angDiff(want, e.h))) + 360) % 360;
+  }
+  e.v += (spd - e.v) * (1 - Math.exp(-0.5 * dt));
+  const dx = Math.sin(rad(e.h)), dy = -Math.cos(rad(e.h));
+  const nx = e.x + (dx * e.v + C.CURRENT.x) * dt, ny = e.y + (dy * e.v + C.CURRENT.y) * dt;
+  if (inLand(nx + dx * 70, ny + dy * 70) || inLand(nx, ny)) { e.h = (e.h + 120 * dt + 360) % 360; e.v *= 1 - dt; }
+  else { e.x = nx; e.y = ny; }
+  e.reload -= dt;
+  if (e.mode === 'attack' && e.reload <= 0 && d < C.GUN_RANGE) {
+    const off = angDiff(brg, e.h);
+    if (Math.abs(Math.abs(off) - 90) < C.ARC) {
+      broadside(e, S, d < C.GRAPE_RANGE * 0.9 && Math.random() < C.EN_GRAPE ? 'grape' : 'ball', off >= 0 ? 1 : -1, 'them');
+      e.reload = reloadTime(e.crew, C.EN_CREW, C.EN_RELOAD);
+    }
+  }
+}
+// ramming, pushing the hulls apart, and boarding a ship whose crew is down
+function contact() {
+  const e = E; if (!e || e.mode === 'sunk') return;
+  const dx = e.x - S.x, dy = e.y - S.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+  if (e.mode === 'struck' && d < C.BOARD_R && Math.abs(S.v) < C.BOARD_SPEED) { board(); return; }
+  if (d >= C.RAM_R) return;
+  const svx = Math.sin(rad(S.h)) * S.v, svy = -Math.cos(rad(S.h)) * S.v, evx = Math.sin(rad(e.h)) * e.v, evy = -Math.cos(rad(e.h)) * e.v;
+  const closing = (svx - evx) * ux + (svy - evy) * uy, push = (C.RAM_R - d) / 2;
+  S.x -= ux * push; S.y -= uy * push; e.x += ux * push; e.y += uy * push;
+  if (closing < C.RAM_MIN || S.t - S.lastRam < 1) return;
+  S.lastRam = S.t;
+  const combo = e.stunE > 0 ? C.RAM_COMBO : 1, dmg = closing * C.RAM_K * combo;
+  e.hull = Math.max(0, e.hull - dmg); S.hull = Math.max(0, S.hull - closing * C.RAM_K * C.RAM_SELF);
+  const lost = Math.min(e.crew, Math.round(rnd(0, 1.6) * combo)); e.crew -= lost; if (lost) menOverboard(e, lost);
+  S.v *= 0.25; e.v *= 0.3; e.flash = 0.25;
+  S.shake = 1.2; thud(); play('bump', C.VOL.bump, 0.5); vibrate([90, 40, 120]);
+  chips((S.x + e.x) / 2, (S.y + e.y) / 2, 18);
+  addLog(t('ram', Math.round(dmg)), true); floatTxt(e.x, e.y - 90, '-' + Math.round(dmg), '#ffd9a0');
+  if (combo > 1) floatTxt(e.x, e.y - 170, t('combo') + ' x' + combo, '#ff6a3d', 1.7);
+  checkThem(); checkUs();
+}
+function board() {
+  const money = Math.round(rnd(C.PRIZE[0], C.PRIZE[1]));
+  let n = 0; while (n < C.PRIZE_CARGO && holdUsed() < C.HOLD) { S.hold[GOODS[Math.floor(Math.random() * GOODS.length)].id]++; n++; }
+  S.money += money;
+  addLog(t('boarded', money, n), true); bell(); whistle(); vibrate([30, 30, 30, 30, 80]);
+  floatTxt(E.x, E.y - 100, '+' + money + ' fl', '#f2d27a', 2); E = null;
+}
+// ---- effects (world px; sizes in screen px)
+function chips(x, y, n) { for (let i = 0; i < n; i++) { const a = rnd(0, 6.28), sp = rnd(150, 500); S.fx.push({ k: 'chip', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, a: 0, life: rnd(0.5, 1.1), r: rnd(3, 7), rot: rnd(0, 6) }); } }
+function splash(x, y, small) { S.fx.push({ k: 'splash', x, y, a: 0, life: small ? 0.6 : 1.1, r: small ? 7 : 16 }); if (!small) splashSound(); }
+// crew lost: small figures thrown over the side, then a ring on the water. No gore.
+function menOverboard(sh, n) { for (let i = 0; i < Math.min(n, 6); i++) { const a = rnd(0, 6.28), sp = rnd(80, 170); S.fx.push({ k: 'man', x: sh.x + rnd(-20, 20), y: sh.y + rnd(-30, 30), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, a: 0, life: 1.1, rot: rnd(-4, 4) }); } }
+function floatTxt(x, y, text, col, big) { S.fx.push({ k: 'txt', x, y, text, col, a: 0, life: big ? 1.8 : 1.1, big: big || 1 }); }
+function fxUpdate(dt) {
+  const out = [];
+  for (const f of S.fx) {
+    f.a += dt;
+    if (f.vx !== undefined) { f.x += f.vx * dt; f.y += f.vy * dt; const k = Math.max(0, 1 - 2.5 * dt); f.vx *= k; f.vy *= k; }
+    if (f.k === 'txt') f.y -= 40 * dt;
+    if (f.a < f.life) out.push(f);
+    else if (f.k === 'man') out.push({ k: 'splash', x: f.x, y: f.y, a: 0, life: 0.6, r: 5 });
+  }
+  S.fx = out;
+}
+// ---- placeholder synth sounds until CC0 recordings are picked (then they go to sfx/ and docs/SOUND_CREDITS.md)
+let NOISE = null;
+function noise(dur, vol, f, type, delay = 0) {
+  if (!AC) return false;
+  if (!NOISE) { NOISE = AC.createBuffer(1, AC.sampleRate * 1.5, AC.sampleRate); const d = NOISE.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const s = AC.createBufferSource(), fl = AC.createBiquadFilter(), g = AC.createGain(), t0 = AC.currentTime + delay;
+  s.buffer = NOISE; fl.type = type; fl.frequency.value = f; g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+  s.connect(fl); fl.connect(g); g.connect(OUT); s.start(t0, rnd(0, 0.4)); s.stop(t0 + dur + 0.05);
+  return true;
+}
+function gunSound(ammo, vol) {
+  const v = C.VOL.gun * vol;
+  if (ammo === 'grape') { noise(0.5, v, 2200, 'lowpass'); noise(0.25, v * 0.5, 3000, 'highpass', 0.03); tone(70, v * 0.7, 0.4); }
+  else { noise(1.0, v, 650, 'lowpass'); tone(48, v, 0.7); tone(85, v * 0.5, 0.3, 0, 'triangle'); }
+}
+function splashSound() { noise(0.45, 0.22, 1300, 'bandpass'); }
+// ---- drawing
+function worldCombat() {
+  const Z = C.ZOOM;
+  if (E && E.mode !== 'sunk' && aiming() && S.reload <= 0) {
+    const side = enemySide(), beam = S.h + 90 * side, range = S.ammo === 'grape' ? C.GRAPE_RANGE : C.GUN_RANGE;
+    const d = Math.hypot(E.x - S.x, E.y - S.y), inArc = Math.abs(angDiff(bearing(S.x, S.y, E.x, E.y), beam)) <= C.ARC && d <= range;
+    ctx.fillStyle = inArc ? 'rgba(255,214,120,0.28)' : 'rgba(255,255,255,0.12)';
+    ctx.strokeStyle = inArc ? 'rgba(255,214,120,0.9)' : 'rgba(255,255,255,0.4)'; ctx.lineWidth = 2 / Z;
+    ctx.beginPath(); ctx.moveTo(S.x, S.y); ctx.arc(S.x, S.y, range, rad(beam - C.ARC - 90), rad(beam + C.ARC - 90)); ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  S.fx.forEach(f => {
+    const k = f.a / f.life;
+    if (f.k === 'smoke') { ctx.fillStyle = 'rgba(225,222,210,' + 0.6 * (1 - k) + ')'; ctx.beginPath(); ctx.arc(f.x, f.y, (f.r + f.a * 14) / Z, 0, 7); ctx.fill(); }
+    else if (f.k === 'flash') { ctx.fillStyle = 'rgba(255,205,90,' + (1 - k) + ')'; ctx.beginPath(); ctx.arc(f.x, f.y, f.r * (0.6 + k) / Z, 0, 7); ctx.fill(); }
+    else if (f.k === 'splash') {
+      if (k < 0.45) { ctx.fillStyle = 'rgba(240,250,252,' + 0.85 * (1 - k / 0.45) + ')'; ctx.beginPath(); ctx.arc(f.x, f.y, f.r * 0.6 * (1 - k) / Z, 0, 7); ctx.fill(); }
+      ctx.strokeStyle = 'rgba(235,248,250,' + (1 - k) + ')'; ctx.lineWidth = 2 / Z; ctx.beginPath(); ctx.arc(f.x, f.y, f.r * (0.4 + k) / Z, 0, 7); ctx.stroke();
+    }
+    else if (f.k === 'chip') { ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.rot + f.a * 9); ctx.fillStyle = 'rgba(125,82,40,' + (1 - k) + ')'; ctx.fillRect(-f.r / 2 / Z, -1.2 / Z, f.r / Z, 2.4 / Z); ctx.restore(); }
+    else if (f.k === 'man') {
+      ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.rot * f.a); ctx.scale(1 / Z, 1 / Z);
+      ctx.strokeStyle = 'rgba(25,18,12,' + (1 - 0.5 * k) + ')'; ctx.fillStyle = ctx.strokeStyle; ctx.lineWidth = 1.3; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(0, -4.5, 1.7, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(0, -2.5); ctx.lineTo(0, 2.5); ctx.moveTo(-3, -1); ctx.lineTo(3, -2); ctx.moveTo(0, 2.5); ctx.lineTo(-2, 6); ctx.moveTo(0, 2.5); ctx.lineTo(2, 6); ctx.stroke();
+      ctx.restore();
+    }
+  });
+  ctx.fillStyle = '#101010';
+  S.shots.forEach(s => { ctx.beginPath(); ctx.arc(s.x, s.y, (s.grape ? 1.6 : 2.8) / Z, 0, 7); ctx.fill(); });
+}
+function scr(x, y, sx, sy) { return [W / 2 + (x - S.x) * C.ZOOM + sx, H / 2 + (y - S.y) * C.ZOOM + sy]; }
+function drawEnemy(sx, sy) {
+  const e = E, [px, py] = scr(e.x, e.y, sx, sy);
+  if (px < -60 || px > W + 60 || py < -60 || py > H + 60) return;
+  const sink = e.mode === 'sunk' ? Math.min(1, e.sinkT / 3) : 0, sc = 1.1 * (1 - sink * 0.5);
+  ctx.save(); ctx.translate(px, py); ctx.rotate(rad(e.h)); ctx.scale(sc * (1 - 0.07 * Math.abs(e.roll)), sc); ctx.globalAlpha = 1 - sink;
+  ctx.fillStyle = 'rgba(0,0,0,0.25)'; hull(3 + e.roll * 3, 4);
+  ctx.fillStyle = e.flash > 0 ? '#fff4dc' : '#5b2b1d'; hull(0, 0);
+  ctx.fillStyle = '#3a2a1a'; ctx.fillRect(-4, -5, 8, 11);
+  ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(0, -1, 2.6, 0, 7); ctx.fill();
+  ctx.fillStyle = e.mode === 'struck' ? '#f4f0e6' : '#0c0c0c'; ctx.fillRect(-1, 17, 10, 6);   // her flag: black, white when she strikes
+  ctx.restore();
+  if (sink) return;
+  const bw = 46, bx = px - bw / 2, by = py - 48;
+  ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(bx - 2, by - 2, bw + 4, 13);
+  ctx.fillStyle = '#4a2a20'; ctx.fillRect(bx, by, bw, 4);
+  ctx.fillStyle = e.hull / C.EN_HULL > 0.3 ? '#d4553a' : '#ff8a5a'; ctx.fillRect(bx, by, bw * e.hull / C.EN_HULL, 4);
+  for (let i = 0; i < C.EN_CREW; i++) { ctx.fillStyle = i < e.crew ? '#efe2bb' : 'rgba(239,226,187,0.2)'; ctx.fillRect(bx + i * (bw / C.EN_CREW), by + 6, bw / C.EN_CREW - 1.5, 3); }
+  let st = (e.stunE > 0 ? '⚙' + Math.ceil(e.stunE) + ' ' : '') + (e.stunR > 0 ? '⎈' + Math.ceil(e.stunR) : '');
+  ctx.font = 'bold 11px Georgia, serif'; ctx.textAlign = 'center';
+  if (st) { ctx.fillStyle = '#ff9a5a'; ctx.fillText(st, px, by - 5); }
+  else { ctx.fillStyle = 'rgba(243,230,191,0.8)'; ctx.font = 'italic 10px Georgia, serif'; ctx.fillText(e.mode === 'struck' ? '⚑' : L.pirateTag, px, by - 5); }
+}
+function fxText(sx, sy) {
+  ctx.textAlign = 'center';
+  S.fx.forEach(f => {
+    if (f.k !== 'txt') return;
+    const k = f.a / f.life, [x, y] = scr(f.x, f.y, sx, sy);
+    ctx.globalAlpha = Math.min(1, 2.5 * (1 - k)); ctx.font = 'bold ' + Math.round(13 * f.big) + 'px Georgia, serif';
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(f.text, x + 1, y + 1); ctx.fillStyle = f.col; ctx.fillText(f.text, x, y);
+  });
+  ctx.globalAlpha = 1;
+}
+function slowVignette() {
+  const k = 1 - S.slow; if (k < 0.05) return;
+  const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.7);
+  g.addColorStop(0, 'rgba(10,20,30,0)'); g.addColorStop(1, 'rgba(10,20,30,' + 0.6 * k + ')');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+function FIRE() { return { x: 46, y: 128, r: 32 }; }
+function combatHud() {
+  if (!E || S.state !== 'sail') return;
+  if (E.mode !== 'sunk') {
+    const f = FIRE(), ready = S.reload <= 0, aim = aiming() && ready;
+    ctx.save(); ctx.globalAlpha = 0.93;
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.arc(f.x + 1, f.y + 2, f.r + 3, 0, 7); ctx.fill();
+    ctx.fillStyle = ready ? (aim ? '#e2572f' : '#a3281a') : '#4a3a2a'; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#c9a24e'; ctx.lineWidth = 2.5; ctx.stroke();
+    if (!ready) { ctx.strokeStyle = '#f2d27a'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(f.x, f.y, f.r - 5, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * (1 - S.reload / S.reloadMax)); ctx.stroke(); }
+    ctx.fillStyle = ready ? '#f6ead0' : 'rgba(246,234,208,0.5)'; fitText(L.fire, f.r * 1.7, 14, 'bold '); ctx.textAlign = 'center'; ctx.fillText(L.fire, f.x, f.y + 5);
+    ctx.restore();
+    btn(8, 62, 96, 24, (S.ammo === 'ball' ? '● ' : '∴ ') + (S.ammo === 'ball' ? L.ball : L.grape), true, () => { S.ammo = S.ammo === 'ball' ? 'grape' : 'ball'; return true; }, false);
+    rollBar(f.x + f.r + 9, f.y - 32, 11, 64);
+  }
+  enemyArrow();
+}
+// the roll of our own ship: top band = up-roll (her deck and crew), bottom band = down-roll (her waterline)
+function rollBar(x, y, w, h) {
+  const z = C.ROLL_ZONE, mid = y + h / 2, my = mid - S.roll * h / 2, zone = zoneOf(S.roll);
+  ctx.save(); ctx.globalAlpha = 0.9;
+  ctx.fillStyle = 'rgba(11,26,36,0.6)'; rrect(x - 2, y - 2, w + 4, h + 4, 4); ctx.fill();
+  ctx.fillStyle = zone === 'deck' ? '#f0a040' : 'rgba(217,130,43,0.45)'; ctx.fillRect(x, y, w, h / 2 * (1 - z));
+  ctx.fillStyle = zone === 'water' ? '#4aa0f0' : 'rgba(43,123,217,0.45)'; ctx.fillRect(x, mid + h / 2 * z, w, h / 2 * (1 - z));
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(x - 4, my); ctx.lineTo(x + w + 4, my); ctx.lineTo(x + w + 9, my - 4); ctx.lineTo(x + w + 9, my + 4); ctx.lineTo(x + w + 4, my); ctx.closePath(); ctx.fill();
+  ctx.fillRect(x - 3, my - 1, w + 6, 2);
+  ctx.restore();
+}
+function enemyArrow() {
+  const [vx, vy] = scr(E.x, E.y, 0, 0);
+  if (vx > 24 && vx < W - 24 && vy > 24 && vy < H - 24) return;
+  const dx = E.x - S.x, dy = E.y - S.y, a = Math.atan2(dy, dx), px = W / 2 + Math.cos(a) * (W / 2 - 80), py = H / 2 + Math.sin(a) * (H / 2 - 70);
+  ctx.save(); ctx.translate(px, py); ctx.rotate(a); ctx.fillStyle = '#e0553a'; ctx.globalAlpha = 0.9;
+  ctx.beginPath(); ctx.moveTo(13, 0); ctx.lineTo(-7, -8); ctx.lineTo(-7, 8); ctx.fill(); ctx.restore();
+  ctx.fillStyle = '#ffb8a0'; ctx.font = 'bold 11px Georgia, serif'; ctx.textAlign = 'center';
+  ctx.fillText((Math.hypot(dx, dy) / K).toFixed(1) + ' km', px - Math.cos(a) * 34, py - Math.sin(a) * 22 + 4);
+}
+// engine and steering stuns: the corner control goes red with a countdown
+function stunHud() {
+  if (S.state !== 'sail') return;
+  const r = R();
+  const mark = (cx, rr, a0, a1, txt, tx, ty) => {
+    ctx.save(); ctx.fillStyle = 'rgba(170,30,20,' + (0.3 + 0.15 * Math.sin(S.t * 10)) + ')';
+    ctx.beginPath(); ctx.moveTo(cx, H); ctx.arc(cx, H, rr, a0, a1); ctx.closePath(); ctx.fill();
+    ctx.font = 'bold 20px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(txt, tx + 1, ty + 1);
+    ctx.fillStyle = '#ffd0c0'; ctx.fillText(txt, tx, ty); ctx.restore();
+  };
+  if (S.stunE > 0) mark(0, r, -Math.PI / 2, 0, '⚙ ' + Math.ceil(S.stunE), r * 0.42, H - r * 0.42);
+  if (S.stunR > 0) mark(W, r, Math.PI, Math.PI * 1.5, '⎈ ' + Math.ceil(S.stunR), W - r * 0.42, H - r * 0.42);
+}
+function openLang() { S.langBack = S.state; S.state = 'lang'; ptrs.clear(); S.press = null; return true; }
+function seaLangBtn() { if (S.state === 'sail') btn(W - 100, 9, 54, 26, '🌐 ' + langCode.toUpperCase(), true, openLang, false); }
+
 // ===================== DRAW =====================
 function world(sx, sy) { ctx.translate(W / 2 + sx, H / 2 + sy); ctx.scale(C.ZOOM, C.ZOOM); ctx.translate(-S.x, -S.y); }
 function draw() {
+  S.btns = [];
   const sx = S.shake > 0 ? (Math.random() - 0.5) * 8 * S.shake : 0, sy = S.shake > 0 ? (Math.random() - 0.5) * 8 * S.shake : 0;
   // sea fills the whole screen
   const g = ctx.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, Math.max(W, H) * 0.75);
@@ -421,20 +809,23 @@ function draw() {
     ctx.font = (p === dest ? 'bold ' : '') + Math.round(15 / C.ZOOM) + 'px Georgia, serif'; ctx.fillStyle = '#3a2c16';
     ctx.fillText(p.name.toUpperCase(), p.label[0] * K, p.label[1] * K);
   });
+  worldCombat();
   ctx.restore();
   // ship, always in the centre of the screen
-  ctx.save(); ctx.translate(W / 2 + sx, H / 2 + sy); ctx.rotate(rad(S.h)); ctx.scale(1.35, 1.35);
-  ctx.fillStyle = 'rgba(0,0,0,0.25)'; hull(3, 4);
+  ctx.save(); ctx.translate(W / 2 + sx, H / 2 + sy); ctx.rotate(rad(S.h));
+  ctx.translate(-S.recoilSide * S.recoil * 6, 0); ctx.scale(1.35 * (1 - 0.07 * Math.abs(S.roll)), 1.35);   // recoil and roll
+  ctx.fillStyle = 'rgba(0,0,0,0.25)'; hull(3 + S.roll * 3, 4);
   ctx.fillStyle = '#2b2b2b'; hull(0, 0);
   ctx.fillStyle = '#d9cfb6'; ctx.fillRect(-4.5, -6, 9, 14);
   ctx.fillStyle = '#a33a2a'; ctx.beginPath(); ctx.arc(0, -3, 3.2, 0, 7); ctx.fill();
   ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(0, -3, 1.6, 0, 7); ctx.fill();
   ctx.restore();
+  if (E) drawEnemy(sx, sy);
   ctx.save(); world(sx, sy);
   S.smoke.forEach(s => { const a = 0.45 * (1 - s.a / 3.2) * (0.5 + s.dark * 0.4); ctx.fillStyle = 'rgba(40,40,40,' + a + ')'; ctx.beginPath(); ctx.arc(s.x, s.y, s.r / C.ZOOM * 0.6, 0, 7); ctx.fill(); });
   ctx.restore();
-  destArrow();
-  gauges(); purse(); speaker(); drumCtl(); wheelCtl(); logBook();
+  destArrow(); fxText(sx, sy); slowVignette();
+  gauges(); purse(); speaker(); drumCtl(); wheelCtl(); stunHud(); logBook(); combatHud(); seaLangBtn();
   if (S.state !== 'sail') overlay();
   if (H > W) rotateHint();
 }
@@ -694,8 +1085,8 @@ function overlay() {
   ctx.fillStyle = 'rgba(5,15,20,0.4)'; ctx.fillRect(0, 0, W, H);
   S.btns = [];
   if (S.state === 'lang') { langScreen(); return; }
-  if (S.state === 'title') { paper(t('title', C.START_MONEY), 14); btn(10, 10, 150, 32, L.lang + ': ' + L.name, true, () => { S.state = 'lang'; }, false); }
-  if (S.state === 'wrecked') paper(t('wrecked', S.voyages, Math.floor(S.money)), 14);
+  if (S.state === 'title') { paper(t('title', C.START_MONEY), 14); btn(10, 10, 150, 32, L.lang + ': ' + L.name, true, openLang, false); }
+  if (S.state === 'wrecked') paper(t(S.lost || 'wrecked', S.voyages, Math.floor(S.money)), 14);
 }
 // language picker: a grid of buttons, each in its own language
 function langScreen() {
@@ -704,7 +1095,7 @@ function langScreen() {
   const x0 = (W - cols * (bw + 10) + 10) / 2, y0 = (H - rows * (bh + 8) + 8) / 2;
   LANG_ORDER.forEach((code, i) => {
     const x = x0 + (i % cols) * (bw + 10), y = y0 + Math.floor(i / cols) * (bh + 8);
-    btn(x, y, bw, bh, LANGS[code].name, true, () => { langCode = setLang(code); S.state = 'title'; }, false);
+    btn(x, y, bw, bh, LANGS[code].name, true, () => { if (S.state !== 'lang') return; langCode = setLang(code); S.state = S.langBack || 'title'; S.langBack = null; }, false);
     if (code === langCode) { ctx.strokeStyle = '#f2d27a'; ctx.lineWidth = 2.5; rrect(x - 2, y - 2, bw + 4, bh + 4, 6); ctx.stroke(); }
   });
 }
@@ -712,12 +1103,14 @@ function langScreen() {
 function purse() {
   if (S.state === 'title' || S.state === 'port' || S.state === 'lang') return;
   ctx.save(); ctx.globalAlpha = 0.8;
-  ctx.font = '10px Georgia, serif'; const pwid = Math.max(104, ctx.measureText(L.hold + ' 20/20').width + 20);
-  ctx.fillStyle = 'rgba(11,26,36,0.5)'; rrect(8, 8, pwid, 36, 6); ctx.fill();
+  const crewTxt = L.crewHud + ' ' + S.crew + '/' + C.CREW;
+  ctx.font = '10px Georgia, serif'; const pwid = Math.max(104, ctx.measureText(L.hold + ' 20/20').width + 20, ctx.measureText(crewTxt).width + 20);
+  ctx.fillStyle = 'rgba(11,26,36,0.5)'; rrect(8, 8, pwid, 48, 6); ctx.fill();
   ctx.textAlign = 'left'; ctx.fillStyle = '#f2d27a'; ctx.font = 'bold 14px Georgia, serif';
   ctx.fillText(Math.floor(S.money) + ' fl', 16, 25);
   ctx.fillStyle = '#f3e6bf'; ctx.font = '10px Georgia, serif';
   ctx.fillText(L.hold + ' ' + holdUsed() + '/' + C.HOLD, 16, 38);
+  ctx.fillStyle = S.crew < C.CREW / 2 ? '#ff9a80' : '#f3e6bf'; ctx.fillText(crewTxt, 16, 51);
   ctx.restore();
 }
 function rrect(x, y, w, h, r) {
@@ -744,7 +1137,8 @@ function portScreen() {
   ctx.textAlign = 'right'; ctx.font = 'italic 12px Georgia, serif'; ctx.fillStyle = '#6b5a3a';
   ctx.fillText(t('voyage', clock(), S.voyages + 1), px + pw - 16, py + 26);
   ctx.textAlign = 'left'; ctx.font = '13px Georgia, serif'; ctx.fillStyle = '#33260f';
-  const stl = t('status', Math.floor(S.money), holdUsed() + '/' + C.HOLD, Math.floor(S.coal) + '/' + C.COAL_START, Math.round(S.hull)); fitText(stl, pw - 32, 13, ''); ctx.fillText(stl, px + 16, py + 47);
+  const stl = t('status', Math.floor(S.money), holdUsed() + '/' + C.HOLD, Math.floor(S.coal) + '/' + C.COAL_START, Math.round(S.hull)); fitText(stl, pw - 96, 13, ''); ctx.fillText(stl, px + 16, py + 47);
+  btn(px + pw - 72, py + 33, 56, 22, '🌐 ' + langCode.toUpperCase(), true, openLang, false);
   const rows = GOODS.length + 1 + (m.repair ? 1 : 0), top = py + 72, foot = 50;
   const rh = Math.min(40, (py + ph - foot - top) / rows), bw = 58, bh = Math.min(30, rh - 6);
   const cx = { name: px + 16, buy: px + pw * 0.30, sell: px + pw * 0.40, seen: px + pw * 0.51, hold: px + pw * 0.60 };
@@ -799,7 +1193,8 @@ function frame(now) {
   update(dt); draw(); requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.DBG = { get S() { return S; }, C, enterPort, castOff, buy, sell, setLang: c => { langCode = setLang(c); } };
+window.DBG = { get S() { return S; }, C, enterPort, castOff, buy, sell, setLang: c => { langCode = setLang(c); },
+  get E() { return E; }, spawnPirate, playerFire, set: o => Object.assign(S, o), setE: o => E && Object.assign(E, o) };
 </script>
 </body>
 </html>
