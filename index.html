@@ -12,7 +12,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<script src="strings.js?v=52"></script>
+<script src="strings.js?v=53"></script>
 <script>
 // ===================== CONSTANTS (all tunable numbers) =====================
 const C = {
@@ -328,7 +328,7 @@ cv.addEventListener('pointerdown', e => {
   if (S.state === 'pause') { S.state = 'sail'; return; }
   if (S.state === 'wrecked') { tow(); return; }
   if (S.state === 'title') { startGame(); return; }
-  if (S.state === 'crew' || S.state === 'card') { const b = hitBtn(e.clientX, e.clientY); if (b) { click(); b.act(); } return; }
+  if (S.state === 'crew' || S.state === 'card' || S.state === 'dev') { const b = hitBtn(e.clientX, e.clientY); if (b) { click(); b.act(); } return; }
   if (S.state === 'poster') { S.state = 'port'; return; }
   if (S.state === 'port') { portPress(e.clientX, e.clientY); return; }
   if (S.state === 'sail') {
@@ -938,7 +938,7 @@ function hashStr(s) { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c
 const QS = new URLSearchParams(location.search);
 function today() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function monthKey() { return today().slice(0, 7); }
-function season() { if (QS.has('season')) return (+QS.get('season')) % 4; return Math.floor((Date.now() - R_.EPOCH) / (7 * 864e5)) % 4; }
+function season() { if (QS.has('season')) return (+QS.get('season')) % 4; if (S && S.devSeason != null) return S.devSeason; return Math.floor((Date.now() - R_.EPOCH) / (7 * 864e5)) % 4; }
 function seasonFx() { return R_.SEASON[season()]; }
 
 // ---- save on the phone (localStorage); later on a server
@@ -967,18 +967,18 @@ function newGame() {
 
 // ---- named crew: the game names them, the player may rename, the game remembers
 function newHand() { let n, k = 0; do n = pick(FIRST) + ' ' + pick(LAST); while (k++ < 50 && S.roster.some(h => h.n === n)); return { n, voy: 0 }; }
-function fillRoster(log) {
-  const hired = [];
-  while (S.roster.length < S.crew) { const h = newHand(); S.roster.push(h); hired.push(h.n); }
-  if (log && hired.length) addLog(t('hired', hired.join(', ')));
+function fillRoster(log) {   // in port the hands who were knocked out of the fight return to duty, same names
+  const back = S.roster.filter(h => h.down); back.forEach(h => h.down = false);
+  while (S.roster.length < C.CREW) S.roster.push(newHand());
+  if (log && back.length) addLog(t('hired', back.map(h => h.n).join(', ')));
 }
-function syncRoster() {   // every frame: when hands are lost, name them
-  if (S.roster.length <= S.crew) return;
-  const dead = [];
-  while (S.roster.length > S.crew) { const i = Math.floor(Math.random() * S.roster.length); dead.push(S.roster.splice(i, 1)[0]); }
-  S.crewLost += dead.length;
-  dead.forEach(h => S.fallen.unshift(h.n)); S.fallen.length = Math.min(S.fallen.length, 30);
-  addLog(t('died', dead.map(h => h.n).join(', ')), true);
+function syncRoster() {   // every frame at sea: name the hands who drop out of the fight
+  const up = S.roster.filter(h => !h.down);
+  if (up.length <= S.crew) return;
+  const out = [];
+  while (up.length > S.crew) { const h = up.splice(Math.floor(Math.random() * up.length), 1)[0]; h.down = true; out.push(h.n); }
+  S.crewLost += out.length;
+  addLog(t('died', out.join(', ')), true);
 }
 function rename(obj, key) {
   const v = prompt(L.renameQ, obj[key]);
@@ -1003,10 +1003,6 @@ function crewScreen() {
     btn(x, y, cw - 60, rh - 4, h.n, true, () => rename(h, 'n'), false);
     ctx.textAlign = 'left'; ctx.font = '11px Georgia, serif'; ctx.fillStyle = '#6b5a3a'; ctx.fillText(t('voyN', h.voy), x + cw - 56, y + rh / 2 + 2);
   });
-  if (S.fallen.length) {
-    const m = t('fallen', S.fallen.slice(0, 6).join(', ')); ctx.textAlign = 'left'; ctx.font = 'italic 11px Georgia, serif'; ctx.fillStyle = '#7a3a2a';
-    fitText(m, pw - 32, 11, 'italic '); ctx.fillText(m, px + 16, py + ph - 12);
-  }
 }
 
 // ---- casual flight: full steam, cargo over the side, smoke screen for an ad (placeholder, no ad network yet)
@@ -1137,7 +1133,8 @@ function seasonArrive() {   // on mooring: prices follow the season; news once p
 function wanted() { const r = seeded(hashStr('wanted' + monthKey())), w = pick(WANTED, r); return { name: w[0], ship: w[1], port: r() < 0.5 ? 'Trieste' : 'Pirano' }; }
 function bountyLive() { return S.unlocked && S.bountyDone !== monthKey(); }
 function maybeBounty() {   // after spawnPirate(): sometimes the pirate is the wanted man
-  if (!E || S.daily || !bountyLive() || Math.random() > R_.BOUNTY_CHANCE) return;
+  if (!E || S.daily || !bountyLive()) return;
+  if (S.forceBounty) S.forceBounty = false; else if (Math.random() > R_.BOUNTY_CHANCE) return;
   const w = wanted(), B = R_.BOUNTY;
   Object.assign(E, { crew: B.crew, size: B.size, gun: B.gun, speedK: B.speed, wanted: w.name });
   addLog(t('bountySpawn', w.name), true);
@@ -1158,6 +1155,21 @@ function portExtras(px, fy, room) {   // footer buttons in port: crew, daily run
   const done = S.dailyDone === p.day, here = S.port === p.from, fits = C.HOLD - holdUsed() >= p.qty;
   btn(x, fy, bw, 34, done ? L.dailyDoneBtn : here ? '★ ' + L.dailyBtn : t('dailyThere', p.from), !done && here && fits, dailyStart, false); x += bw + 6;
   if (bountyLive()) btn(x, fy, bw, 34, '☠ ' + L.wantedBtn, true, () => { S.state = 'poster'; return true; }, false);
+}
+
+
+// ---- developer menu (remove before release: set DEV_MENU = false)
+const DEV_MENU = true;
+function devScreen() {
+  ctx.fillStyle = 'rgba(5,15,20,0.6)'; ctx.fillRect(0, 0, W, H); S.btns = [];
+  const w = Math.min(320, W - 40), x = (W - w) / 2; let y = 20;
+  const row = (label, act) => { btn(x, y, w, 30, label, true, act, false); y += 36; };
+  ctx.fillStyle = '#f2d27a'; ctx.font = 'bold 14px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('DEV (уберём к релизу)', W / 2, y + 4); y += 16;
+  row('☠ Пират месяца в следующем рейсе', () => { S.unlocked = true; S.bountyDone = ''; S.forceBounty = true; saveGame(); S.state = 'port'; return true; });
+  row('Рейс дня ещё раз', () => { S.dailyDone = ''; saveGame(); S.state = 'port'; return true; });
+  row('Сезон: ' + (L.seasons ? L.seasons[season()] : season()) + ' → следующий', () => { S.devSeason = (season() + 1) % 4; enterPort(S.port, true); S.state = 'dev'; return true; });
+  row('+ƒ 1000', () => { S.money += 1000; saveGame(); return true; });
+  row('Закрыть', () => { S.state = 'port'; return true; });
 }
 
 // ===================== DRAW =====================
@@ -1467,6 +1479,7 @@ function paper(text, size) {
 function overlay() {
   if (S.state === 'port') { portScreen(); return; }
   if (S.state === 'crew') { crewScreen(); return; }
+  if (S.state === 'dev') { portScreen(); devScreen(); return; }
   if (S.state === 'card') { cardScreen(); return; }
   if (S.state === 'poster') { portScreen(); posterScreen(); return; }
   ctx.fillStyle = 'rgba(5,15,20,0.4)'; ctx.fillRect(0, 0, W, H);
@@ -1525,8 +1538,9 @@ function portScreen() {
   ctx.textAlign = 'right'; ctx.font = 'italic 12px Georgia, serif'; ctx.fillStyle = '#6b5a3a';
   ctx.fillText(t('voyage', clock(), S.voyages + 1), px + pw - 16, py + 26);
   ctx.textAlign = 'left'; ctx.font = '13px Georgia, serif'; ctx.fillStyle = '#33260f';
-  const stl = t('status', Math.floor(S.money), holdUsed() + '/' + C.HOLD, Math.floor(S.coal) + '/' + C.COAL_START, Math.round(S.hull)); fitText(stl, pw - 96, 13, ''); ctx.fillText(stl, px + 16, py + 47);
+  const stl = t('status', Math.floor(S.money), holdUsed() + '/' + C.HOLD, Math.floor(S.coal) + '/' + C.COAL_START, Math.round(S.hull)); fitText(stl, pw - 150, 13, ''); ctx.fillText(stl, px + 16, py + 47);
   btn(px + pw - 72, py + 33, 56, 22, '🌐 ' + langCode.toUpperCase(), true, openLang, false);
+  if (DEV_MENU) btn(px + pw - 122, py + 33, 44, 22, 'DEV', true, () => { S.state = 'dev'; return true; }, false);
   const rows = GOODS.length + 1 + (m.repair ? 1 : 0), top = py + 72, foot = 50;
   const rh = Math.min(40, (py + ph - foot - top) / rows), bw = 58, bh = Math.min(30, rh - 6);
   const cx = { name: px + 16, buy: px + pw * 0.30, sell: px + pw * 0.40, seen: px + pw * 0.51, hold: px + pw * 0.60 };
