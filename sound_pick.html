@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Звуки боя для игры D: выбор</title>
+<style>
+  body{font:15px/1.45 Georgia,serif;background:#f4ecd8;color:#2b2113;max-width:860px;margin:0 auto;padding:16px 18px 80px}
+  h1{font-size:22px;margin:6px 0 4px}
+  p.note{color:#6b5a3a;margin:0 0 14px}
+  section{background:#fbf6e8;border:1px solid #d9c79c;border-radius:8px;padding:10px 14px;margin:12px 0}
+  h2{font-size:17px;margin:2px 0 8px}
+  h2 small{font-weight:normal;color:#7a6845;font-size:13px}
+  label{display:grid;grid-template-columns:22px 1fr;gap:6px;align-items:start;padding:8px 0;border-top:1px dashed #e2d4b0;cursor:pointer}
+  label:first-of-type{border-top:0}
+  .t{font-weight:bold}
+  .d{color:#5c4c30;font-size:13px}
+  audio{width:100%;height:34px;margin-top:4px}
+  a{color:#7a3b12}
+  #out{position:fixed;left:0;right:0;bottom:0;background:#2b2113;color:#f4ecd8;padding:10px 16px;display:flex;gap:12px;align-items:center;justify-content:center;font-size:15px}
+  #out button{font:inherit;background:#c9a24e;border:0;border-radius:6px;padding:6px 14px;cursor:pointer}
+</style>
+</head>
+<body>
+<h1>Звуки боя для морской игры D</h1>
+<p class="note">Все звуки с Freesound.org, лицензия CC0 (можно в коммерческой игре, указывать автора не обязательно). Здесь играют превью с сайта Freesound, ничего не скачивается. В каждом блоке отметь вариант, который лучше, или «ни один». Внизу появится строка выбора, её можно скопировать и прислать мне.</p>
+<div id="list"></div>
+<div id="out"><span id="code">Выбор: пока ничего</span><button onclick="copyCode()">Скопировать</button></div>
+<script>
+const SLOTS = [
+  { n: 1, title: 'Наш выстрел ядром (громко, близко)', opts: [
+    ['A', 'Cannon Shot', 'qubodup/sounds/187767', '187/187767_71257', '12 с. Настоящая пушка, запись из видео госагентства США. Оставлю сам выстрел и хвост эха.'],
+    ['B', 'Cannon fire (medieval festival)', 't-man95/sounds/553240', '553/553240_11107968', '10 мин. Выстрелы старинных пушек на фестивале в Бельгии, вырежу лучший.'],
+    ['C', 'Cannonball', 'Kastenfrosch/sounds/162455', '162/162455_311243', '3 с. Выстрел тяжёлым снарядом, коротко и плотно.'],
+    ['D', 'cannon.mp3', 'Kneeling/sounds/448002', '448/448002_7811934', '5 с. Выстрел с лязгом цепи, звучит игровее.'],
+  ]},
+  { n: 2, title: 'Выстрел пирата (глухо, вдали)', opts: [
+    ['A', 'Distant cannon fire', 'craigsmith/sounds/675613', '675/675613_2524442', '36 с. Несколько далёких пушечных выстрелов, возьму один.'],
+    ['B', 'Distant Cannon Fire (simulated)', 'stomachache/sounds/565794', '565/565794_177850', '4 с. Имитация далёкого выстрела.'],
+  ]},
+  { n: 3, title: 'Картечь (сухой треск, как залп мушкетов)', opts: [
+    ['A', 'Musket Shot', 'mlsulli/sounds/234869', '234/234869_3883507', '2 с. Выстрел настоящего мушкета.'],
+    ['B', 'Battle re-enactment', 'alienistcog/sounds/125932', '125/125932_296888', '6 мин. Реконструкция боя: залпы мушкетов и пушек, вырежу залп.'],
+    ['C', 'Musket Explosion', 'Willlewis/sounds/244345', '244/244345_1868310', '2 с. Собран в редакторе, резкий хлопок.'],
+  ]},
+  { n: 4, title: 'Промах: ядро падает в воду', opts: [
+    ['A', 'Big Water Splash', 'qubodup/sounds/442773', '442/442773_71257', '2 с. Крупный всплеск.'],
+    ['B', 'Big Splash', 'Bird_man/sounds/316744', '316/316744_4745081', '2 с. Всплеск в бассейне, басы усилены.'],
+    ['C', 'Watersplash', 'Sheyvan/sounds/469608', '469/469608_3248005', '2 с. Что-то тяжёлое падает в воду.'],
+  ]},
+  { n: 5, title: 'Попадание: ломается дерево, летят щепки', opts: [
+    ['A', 'Wood Splinters and Creaks', 'craigsmith/sounds/483354', '483/483354_2524442', '62 с. Треск и раскол дерева, скрип. Нарежу несколько разных ударов.'],
+    ['B', 'Breaking Wooden Poles', 'craigsmith/sounds/481936', '481/481936_2524442', '55 с. Ломаются деревянные столбы.'],
+  ]},
+  { n: 6, title: 'Таран: корпус бьёт в корпус', opts: [
+    ['A', 'Wooden Ship Break', 'Kodack/sounds/257752', '257/257752_2276808', '4 с. Собранный звук столкновения деревянного судна.'],
+    ['B', 'Boat beaching onto shore', 'WelvynZPorterSamples/sounds/621332', '621/621332_13749321', '33 с. Лодка с ходу вылетает на берег, возьму начало удара.'],
+    ['C', 'Titanic Collision', 'supermatt1896/sounds/154792', '154/154792_1962993', '51 с. Скрежет металла о лёд, тяжело и долго.'],
+  ]},
+  { n: 7, title: 'Пробоина и затопление (судно уходит под воду)', opts: [
+    ['A', 'Underwater Bubbles Rising', 'Qvantor/sounds/882270', '882/882270_19512113', '3 с. Поток пузырей, глухо.'],
+    ['B', 'wreck_under', 'blaukreuz/sounds/52274', '52/52274_623488', '44 с. Внутри тонущего лайнера под водой, мрачно.'],
+  ]},
+  { n: 8, title: 'Взрыв котла (критическое попадание в машину)', opts: [
+    ['A', 'Steam Engine Explodes', 'craigsmith/sounds/483285', '483/483285_2524442', '6 с. Взрыв большого парового котла.'],
+    ['B', 'Explosion 1', 'Deganoth/sounds/165911', '165/165911_1445941', '8 с. Взрыв, собранный из голосовых записей.'],
+  ]},
+];const list = document.getElementById('list');
+SLOTS.forEach(s => {
+  const sec = document.createElement('section');
+  sec.innerHTML = '<h2>' + s.n + '. ' + s.title + '</h2>' + s.opts.map(([k, t, page, prev, d]) =>
+    '<label><input type="radio" name="s' + s.n + '" value="' + k + '"><div><span class="t">' + s.n + k + '. ' + t + '</span> ' +
+    '<a href="https://freesound.org/people/' + page + '/" target="_blank">страница</a><div class="d">' + d + '</div>' +
+    '<audio controls preload="none" src="https://cdn.freesound.org/previews/' + prev + '-hq.mp3"></audio></div></label>').join('') +
+    '<label><input type="radio" name="s' + s.n + '" value="0"><div><span class="t">' + s.n + '0. Ни один не подходит, искать ещё</span></div></label>';
+  list.appendChild(sec);
+});
+// only one sound plays at a time
+document.addEventListener('play', e => document.querySelectorAll('audio').forEach(a => { if (a !== e.target) a.pause(); }), true);
+function code() {
+  return SLOTS.map(s => { const c = document.querySelector('input[name=s' + s.n + ']:checked'); return c ? s.n + c.value : null; }).filter(Boolean).join(' ');
+}
+document.addEventListener('change', () => { document.getElementById('code').textContent = 'Выбор: ' + (code() || 'пока ничего'); });
+function copyCode() { const t = code(); if (t && navigator.clipboard) navigator.clipboard.writeText(t); }
+</script>
+</body>
+</html>
