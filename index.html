@@ -23,6 +23,7 @@ const C = {
   NOTCH_COAL:  [0.9, 0.35, 0.02, 0.16, 0.48, 1.55],  // coal units per second
   NOTCH_STEP_DEG: 17,     // spacing of the holes on the telegraph drum
   COAL_START: 34,
+  COAL_RATE: 0.15,        // share of NOTCH_COAL actually burnt; 1 = the old fast burn (a possible hard mode)
   ENGINE_DELAY: 1.3,      // s before the engine room answers
   SPEED_RESPONSE: 0.32,   // inertia
   SAIL_SPEED: 14,
@@ -39,7 +40,8 @@ const C = {
   KNOTS_AT_FULL: 12,
   GAME_MIN_PER_SEC: 1,
   START_CLOCK_MIN: 6 * 60,
-  CORNER_R: 0.46,         // radius of the wheel and drum, share of screen height (only a quarter is visible)
+  CORNER_R: 0.414,        // radius of the wheel and drum, share of screen height (only a quarter is visible)
+  CTRL_ALPHA: 0.5,        // the drum and the wheel are half see-through so the sea shows under them
   HUD_ALPHA: 0.85,
   VOL: { engine: 0.55, sea: 0.35, telegraph: 0.7, bell: 0.6, click: 0.5, wheelClick: 0.45, bump: 1, whistle: 0.6, gun: 0.9 },
   LOOP_PAD: 0.1,
@@ -275,7 +277,7 @@ function vibrate(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch
 // points up-right (-45 deg); the player spins the drum, the hole under the lever is the order.
 // Wheel: centre at the bottom-right corner, a quarter is visible.
 const POINTER = -45;                                 // deg, screen angle of the fixed lever
-function R() { return Math.min(H * C.CORNER_R, W * 0.3); }
+function R() { return Math.min(H * C.CORNER_R, W * 0.27); }
 function drumForNotch(i) { return -i * C.NOTCH_STEP_DEG; } // drum rotation that puts hole i under the lever
 function holeAngle(i, drum) { return POINTER + i * C.NOTCH_STEP_DEG + drum + 0 * 0 - 0 + (0); }
 function notchAtDrum(drum) { return Math.max(0, Math.min(5, Math.round(-drum / C.NOTCH_STEP_DEG))); }
@@ -294,6 +296,7 @@ cv.addEventListener('pointerdown', e => {
   if (Math.hypot(e.clientX - spx, e.clientY - spy) < 22) { setMuted(!muted); return; }
   if (H > W) return;
   if (S.state === 'lang' || S.state === 'title') { const b = hitBtn(e.clientX, e.clientY); if (b) { click(); b.act(); return; } if (S.state === 'lang') return; }
+  if (S.state === 'pause') { S.state = 'sail'; return; }
   if (S.state === 'title' || S.state === 'wrecked') { if (S.state === 'wrecked') reset(); enterPort(HOME, true); return; }
   if (S.state === 'port') { portPress(e.clientX, e.clientY); return; }
   if (S.state === 'sail') {
@@ -342,6 +345,8 @@ cv.addEventListener('pointerup', gesture); addEventListener('touchend', gesture,
 addEventListener('keydown', e => {
   keys[e.key] = true; audio();
   if (S.state === 'lang') return;
+  if (e.key === 'p' || e.key === 'Escape') { if (S.state === 'pause') S.state = 'sail'; else pauseGame(); return; }
+  if (S.state === 'pause') return;
   if (S.state !== 'sail') {
     if (e.key === ' ' || e.key === 'Enter') {
       if (S.state === 'port') castOff();
@@ -383,7 +388,7 @@ function update(dtReal) {
   const rudder = S.stunR > 0 ? S.jam : S.wheel / C.WHEEL_LOCK;   // a jammed rudder stays where it was hit
   let target;
   const eng = S.stunE > 0 ? 2 : S.engine;   // a hit engine stops whatever the telegraph says
-  if (S.coal > 0) { target = C.NOTCH_SPEED[eng]; S.coal = Math.max(0, S.coal - C.NOTCH_COAL[eng] * dt); }
+  if (S.coal > 0) { target = C.NOTCH_SPEED[eng]; S.coal = Math.max(0, S.coal - C.NOTCH_COAL[eng] * C.COAL_RATE * dt); }
   else target = eng > 2 ? C.SAIL_SPEED : 0;
   S.v += (target - S.v) * (1 - Math.exp(-C.SPEED_RESPONSE * dt));
   const frac = S.coal / C.COAL_START;
@@ -774,6 +779,10 @@ function stunHud() {
   if (S.stunE > 0) mark(0, r, -Math.PI / 2, 0, '⚙ ' + Math.ceil(S.stunE), r * 0.42, H - r * 0.42);
   if (S.stunR > 0) mark(W, r, Math.PI, Math.PI * 1.5, '⎈ ' + Math.ceil(S.stunR), W - r * 0.42, H - r * 0.42);
 }
+// pause: a button at sea, P or Esc on a keyboard, and on its own when the phone hides the page
+function pauseGame() { if (S.state !== 'sail') return false; S.state = 'pause'; ptrs.clear(); S.press = null; return true; }
+function pauseBtn() { if (S.state === 'sail') btn(W - 156, 9, 48, 26, '❚❚', true, pauseGame, false); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
 function openLang() { S.langBack = S.state; S.state = 'lang'; ptrs.clear(); S.press = null; return true; }
 function seaLangBtn() { if (S.state === 'sail') btn(W - 100, 9, 54, 26, '🌐 ' + langCode.toUpperCase(), true, openLang, false); }
 
@@ -825,7 +834,7 @@ function draw() {
   S.smoke.forEach(s => { const a = 0.45 * (1 - s.a / 3.2) * (0.5 + s.dark * 0.4); ctx.fillStyle = 'rgba(40,40,40,' + a + ')'; ctx.beginPath(); ctx.arc(s.x, s.y, s.r / C.ZOOM * 0.6, 0, 7); ctx.fill(); });
   ctx.restore();
   destArrow(); fxText(sx, sy); slowVignette();
-  gauges(); purse(); speaker(); drumCtl(); wheelCtl(); stunHud(); logBook(); combatHud(); seaLangBtn();
+  gauges(); purse(); speaker(); drumCtl(); ctx.save(); ctx.globalAlpha = C.CTRL_ALPHA; wheelCtl(); ctx.restore(); ctx.globalAlpha = 1; stunHud(); logBook(); combatHud(); seaLangBtn(); pauseBtn();
   if (S.state !== 'sail') overlay();
   if (H > W) rotateHint();
 }
@@ -982,8 +991,8 @@ function drumCtl() {
   // drum disc
   const g = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r);
   g.addColorStop(0, '#3a2a18'); g.addColorStop(0.85, '#2a1d12'); g.addColorStop(1, '#a8843f');
-  ctx.fillStyle = g; ctx.globalAlpha = 0.92; ctx.beginPath(); ctx.arc(0, 0, r, -Math.PI / 2, 0); ctx.lineTo(0, 0); ctx.fill();
-  ctx.globalAlpha = 1;
+  ctx.fillStyle = g; ctx.globalAlpha = 0.92 * C.CTRL_ALPHA; ctx.beginPath(); ctx.arc(0, 0, r, -Math.PI / 2, 0); ctx.lineTo(0, 0); ctx.fill();
+  ctx.globalAlpha = C.CTRL_ALPHA;
   ctx.strokeStyle = '#c9a24e'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, r, -Math.PI / 2 - 0.3, 0.3); ctx.stroke();
   // holes, like a rotary phone dial
   const hr = Math.max(13, r * 0.11), rr = r - hr - 8;
@@ -1086,6 +1095,7 @@ function overlay() {
   S.btns = [];
   if (S.state === 'lang') { langScreen(); return; }
   if (S.state === 'title') { paper(t('title', C.START_MONEY), 14); btn(10, 10, 150, 32, L.lang + ': ' + L.name, true, openLang, false); }
+  if (S.state === 'pause') paper(t('paused'), 16);
   if (S.state === 'wrecked') paper(t(S.lost || 'wrecked', S.voyages, Math.floor(S.money)), 14);
 }
 // language picker: a grid of buttons, each in its own language

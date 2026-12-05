@@ -392,6 +392,13 @@ const COMBAT_TEXT = {
 };
 for (const c in COMBAT_TEXT) Object.assign(LANGS[c], COMBAT_TEXT[c]);
 
+// Pause screen
+const PAUSE_TEXT = {
+  en: 'PAUSE\n\nTap to continue', ru: 'ПАУЗА\n\nКоснись, чтобы продолжить', de: 'PAUSE\n\nTippen zum Weiterspielen', zh: '暂停\n\n点击继续',
+  es: 'PAUSA\n\nToca para continuar', pt: 'PAUSA\n\nToque para continuar', fr: 'PAUSE\n\nTouchez pour continuer', ja: '一時停止\n\nタップして再開',
+  ko: '일시 정지\n\n탭하여 계속', tr: 'DURAKLATILDI\n\nDevam etmek için dokun', pl: 'PAUZA\n\nDotknij, aby kontynuować', it: 'PAUSA\n\nTocca per continuare',
+};
+for (const c in PAUSE_TEXT) LANGS[c].paused = PAUSE_TEXT[c];
 const LANG_ORDER = ['en', 'ru', 'de', 'zh', 'es', 'pt', 'fr', 'ja', 'ko', 'tr', 'pl', 'it'];
 let L = LANGS.en;
 function setLang(code) {
