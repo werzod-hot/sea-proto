@@ -1029,9 +1029,18 @@ function dumpCargo() {
   while (k > 0) { const g = GOODS.find(g => S.hold[g.id] > 0); S.paid[g.id] -= S.paid[g.id] / S.hold[g.id]; S.hold[g.id]--; k--; }
   S.dumped = true; addLog(t('dumpLog', out), true); splash(S.x, S.y, false); return true;
 }
+// ---- ads: one place to plug a real SDK in (CrazyGames, Poki, AdMob...). Now a stub that always "plays" the ad.
+const AD = {
+  showRewarded(onDone) { onDone(true); }   // replace with the portal SDK call; call onDone(true) only if the ad finished
+};
 function smokeAd() {
   if (S.smokeUsed || !E) return false;
-  S.smokeUsed = true;   // TODO: a rewarded ad plays here once an ad network is chosen
+  AD.showRewarded(ok => { if (ok) smokeAdGranted(); });
+  return true;
+}
+function smokeAdGranted() {
+  if (!E) return false;
+  S.smokeUsed = true;
   for (let i = 0; i < 40; i++) S.fx.push({ k: 'smoke', x: S.x + rnd(-120, 120), y: S.y + rnd(-120, 120), vx: rnd(-30, 30), vy: rnd(-30, 30), a: 0, life: rnd(2.5, 4), r: rnd(14, 24) });
   addLog(t('smokeLog'), true); S.stats.escaped++; E = null; return true;
 }
@@ -1171,8 +1180,8 @@ function portExtras(px, fy, room) {   // footer buttons in port: crew, daily run
 }
 
 
-// ---- developer menu (remove before release: set DEV_MENU = false)
-const DEV_MENU = true;
+// ---- developer menu: hidden from players, open the game with ?dev=1 to show it
+const DEV_MENU = /[?&]dev=1/.test(location.search);
 function devScreen() {
   ctx.fillStyle = 'rgba(5,15,20,0.6)'; ctx.fillRect(0, 0, W, H); S.btns = [];
   const w = Math.min(320, W - 40), x = (W - w) / 2; let y = 20;
