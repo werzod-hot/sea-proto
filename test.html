@@ -9,6 +9,8 @@
   h1{font-size:22px;margin:6px 0 4px}
   p.note{color:#6b5a3a;margin:0 0 14px}
   h2.grp{font-size:18px;margin:20px 0 4px;color:#7a3b12}
+  section.done{background:#e3f0d6;border-color:#8fb877}
+  button.dn{font:inherit;background:#7a4e25;color:#f6ead0;border:0;border-radius:6px;padding:6px 12px;margin-top:6px;cursor:pointer}
   section{background:#fbf6e8;border:1px solid #d9c79c;border-radius:8px;padding:10px 14px;margin:10px 0}
   h3{font-size:16px;margin:2px 0 4px}
   .how{color:#5c4c30;font-size:13px;margin:0 0 6px}
@@ -21,9 +23,9 @@
 </head>
 <body>
 <h1>Игра D: вопросы к следующему тесту</h1>
-<p class="note">Игра: <a href="https://werzod-hot.github.io/sea-proto/" target="_blank">werzod-hot.github.io/sea-proto</a>. Отвечай по ходу игры, ответы сохраняются на этом телефоне, даже если закрыть страницу. Можно отвечать по частям: кнопка «Скопировать новые» берёт только то, что ещё не отправлял, и запоминает это. Для DEV-меню открывай игру по ссылке <a href="https://werzod-hot.github.io/sea-proto/?dev=1" target="_blank">sea-proto/?dev=1</a>: в порту кнопка DEV (пираты, сезон, деньги), в море ряд кнопок над центром (пират, пират месяца, убрать пирата, телепорт к порту, ремонт).</p>
+<p class="note">Игра: <a href="https://werzod-hot.github.io/sea-proto/" target="_blank">werzod-hot.github.io/sea-proto</a>. Отвечай по ходу игры, ответы сохраняются на этом телефоне, даже если закрыть страницу. Каждый вопрос отдельно: ответил, нажал «✔ Пройден: скопировать ответ», вставил мне в чат. Остальные ждут твоего теста. Для DEV-меню открывай игру по ссылке <a href="https://werzod-hot.github.io/sea-proto/?dev=1" target="_blank">sea-proto/?dev=1</a>: в порту кнопка DEV (пираты, сезон, деньги), в море ряд кнопок над центром (пират, пират месяца, убрать пирата, телепорт к порту, ремонт).</p>
 <div id="list"></div>
-<div id="out"><span id="cnt">Отвечено 0</span><button onclick="copyAll(true)">Скопировать новые</button><button onclick="copyAll(false)">Все ответы</button><button onclick="resetAll()">Очистить</button></div>
+<div id="out"><span id="cnt">Отвечено 0</span><button onclick="resetAll()">Очистить всё</button></div>
 <script>
 const Q = [
   ['Бой', [
@@ -80,7 +82,8 @@ Q.forEach(([grp, qs]) => {
     const sec = document.createElement('section');
     sec.innerHTML = '<h3>' + n + '. ' + title + '</h3><p class="how">' + how + '</p>' +
       opts.map((o, i) => '<label><input type="radio" name="q' + n + '" value="' + String.fromCharCode(65 + i) + '">' + String.fromCharCode(65 + i) + '. ' + o + '</label>').join('') +
-      '<textarea name="c' + n + '" placeholder="Комментарий (необязательно)"></textarea>';
+      '<textarea name="c' + n + '" placeholder="Комментарий (необязательно)"></textarea><button class="dn" onclick="doneQ(' + n + ', this)">✔ Пройден: скопировать ответ</button>';
+    sec.id = 's' + n;
     list.appendChild(sec);
   });
 });
@@ -91,23 +94,27 @@ document.querySelectorAll('input,textarea').forEach(el => {
 function collect() {
   const a = {}; document.querySelectorAll('input:checked').forEach(el => a[el.name] = el.value);
   document.querySelectorAll('textarea').forEach(el => { if (el.value.trim()) a[el.name] = el.value.trim(); });
+  Object.keys(saved).forEach(k => { if (k[0] === 'd' && saved[k]) a[k] = 1; });
   return a;
 }
-function update() { const a = collect(); localStorage.setItem(KEY, JSON.stringify(a)); document.getElementById('cnt').textContent = 'Отвечено ' + Object.keys(a).filter(k => k[0] === 'q').length + ' из 29'; }
-document.addEventListener('input', update); document.addEventListener('change', update); update();
-const SENT = 'seaD.testSent.v1';
-function copyAll(onlyNew) {
-  const a = collect(), sent = JSON.parse(localStorage.getItem(SENT) || '{}'), lines = [], mark = {};
-  Q.forEach(([g, qs]) => qs.forEach(([n]) => {
-    const sig = (a['q' + n] || '-') + '|' + (a['c' + n] || '');
-    if ((a['q' + n] || a['c' + n]) && !(onlyNew && sent[n] === sig)) { lines.push(n + (a['q' + n] || '-') + (a['c' + n] ? ': ' + a['c' + n] : '')); mark[n] = sig; }
-  }));
-  if (!lines.length) { alert('Нового нет'); return; }
-  const t = 'Тест D: ' + lines.join(' / ');
-  const done = () => { localStorage.setItem(SENT, JSON.stringify(Object.assign(sent, mark))); alert('Скопировано (' + lines.length + '), пришли мне'); };
-  if (navigator.clipboard) navigator.clipboard.writeText(t).then(done).catch(() => prompt('Скопируй:', t)); else prompt('Скопируй:', t);
+function paint() {
+  const a = collect(); let n = 0;
+  document.querySelectorAll('section').forEach(sec => { const q = sec.id.slice(1), d = !!a['d' + q]; sec.classList.toggle('done', d); if (d) n++; sec.querySelector('button.dn').textContent = d ? '✔ Отправлено (нажми, чтобы вернуть)' : '✔ Пройден: скопировать ответ'; });
+  document.getElementById('cnt').textContent = 'Пройдено ' + n + ' из 29';
 }
-function resetAll() { if (confirm('Стереть все ответы на этой странице?')) { localStorage.removeItem(KEY); localStorage.removeItem(SENT); location.reload(); } }
+function save() { const a = collect(); localStorage.setItem(KEY, JSON.stringify(a)); Object.keys(a).forEach(k => saved[k] = a[k]); paint(); }
+document.addEventListener('input', save); document.addEventListener('change', save);
+function doneQ(n, btn) {
+  const a = collect();
+  if (a['d' + n]) { delete saved['d' + n]; localStorage.setItem(KEY, JSON.stringify(Object.assign({}, a, { ['d' + n]: 0 }))); saved['d' + n] = 0; paint(); return; }
+  if (!a['q' + n] && !a['c' + n]) { alert('Сначала выбери ответ или напиши комментарий'); return; }
+  const t = 'Тест D: ' + n + (a['q' + n] || '-') + (a['c' + n] ? ': ' + a['c' + n] : '');
+  const ok = () => { saved['d' + n] = 1; localStorage.setItem(KEY, JSON.stringify(Object.assign({}, a, { ['d' + n]: 1 }))); paint(); };
+  if (navigator.clipboard) navigator.clipboard.writeText(t).then(ok).catch(() => { prompt('Скопируй:', t); ok(); }); else { prompt('Скопируй:', t); ok(); }
+}
+function resetAll() { if (confirm('Стереть все ответы на этой странице?')) { localStorage.removeItem(KEY); location.reload(); } }
+document.querySelectorAll('section').forEach(sec => {});
+paint();
 </script>
 </body>
 </html>
