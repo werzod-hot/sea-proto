@@ -12,7 +12,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<script src="strings.js?v=53"></script>
+<script src="strings.js?v=54"></script>
 <script>
 // ===================== CONSTANTS (all tunable numbers) =====================
 const C = {
@@ -110,11 +110,15 @@ const PORTS = [
   { name: 'Capodistria', x: 13.6, y: 12.9, label: [13.6, 14.1] },
   { name: 'Isola',       x: 11.2, y: 13.1, label: [11.2, 14.3] },
   { name: 'Pirano',      x: 6.5,  y: 12.6, label: [6.9, 13.9] },
+  { name: 'Porto Nero',  x: 1.5,  y: -1.6, label: [1.5, -2.9] },   // fictional pirate haven across the gulf
 ];
 // Market ports. Base prices: Pirano has the salt pans and Istrian oil, Trieste the coffee and cloth of a world port.
 const MARKETS = {
   Trieste: { prices: { salt: 44, oil: 80, coffee: 50, cloth: 40 }, coal: 5, repair: true,  depart: { x: 14.6, y: 6.9, h: 245 } },
   Pirano:  { prices: { salt: 22, oil: 56, coffee: 78, cloth: 64 }, coal: 8, repair: false, depart: { x: 6.6, y: 12.4, h: 50 } },
+  Muggia:  { prices: { salt: 40, oil: 74, coffee: 58, cloth: 46 }, coal: 6, repair: false, depart: { x: 15.0, y: 9.7, h: 270 } },
+  Capodistria: { prices: { salt: 27, oil: 60, coffee: 70, cloth: 58 }, coal: 7, repair: false, depart: { x: 13.5, y: 12.3, h: 320 } },
+  'Porto Nero': { prices: { salt: 36, oil: 70, coffee: 42, cloth: 33 }, coal: 9, repair: false, haven: true, depart: { x: 1.5, y: -0.9, h: 180 } }, // black market: smuggled coffee and cloth
 };
 const GOODS = [
   { id: 'salt' }, { id: 'oil' }, { id: 'coffee' }, { id: 'cloth' },
@@ -173,7 +177,7 @@ function reset() {
     wake: [], smoke: [], shake: 0, lastScrape: -9, warnedFast: -9, smokeT: 0, wakeT: 0,
     money: C.START_MONEY, hold: {}, paid: {}, price: {}, coalPrice: 0, port: HOME, seen: {}, voyages: 0, btns: [], press: null,
     crew: C.CREW, stunE: 0, stunR: 0, jam: 0, reload: 0, reloadMax: 1, ammo: 'ball', shots: [], fx: [], slow: 1, slowFor: 0,
-    roll: 0, recoil: 0, recoilSide: 1, aim: 'mid', size: C.SIZE.ours, gunR: { side: 0, bow: 0, stern: 0 }, gunMax: { side: 1, bow: 1, stern: 1 }, lastRam: -9, voyT: 0, pirateMet: false, hintAt: 0, hinted: 0, lost: null, langBack: null,
+    roll: 0, recoil: 0, recoilSide: 1, aim: 'mid', size: C.SIZE.ours, gunR: { side: 0, bow: 0, stern: 0 }, gunMax: { side: 1, bow: 1, stern: 1 }, lastRam: -9, voyT: 0, pirateMet: false, hintAt: 0, hinted: 0, lost: null, langBack: null, up: { engine: 0, armor: 0, guns: 0, hold: 0 }, tut: 0, tutT: 0, tutShots: 0, destName: null,
   };
   fixShip(S);
   retentionInit();
@@ -206,7 +210,9 @@ function enterPort(name, first, towed) {
   if (E && E.mode === 'attack' && !first) { addLog(t('giveUp')); S.stats.escaped++; }
   E = null; S.shots = []; S.fx = []; fixShip(S); S.gunR = { side: 0, bow: 0, stern: 0 }; S.slow = 1;   // the dockyard plugs holes and mends modules; buoyancy is paid repair
   if (!first && !towed) S.roster.forEach(h => h.voy++);
+  if (S.crew > C.CREW) S.crew = C.CREW;   // hired fighters leave at the next port
   if (S.crew < C.CREW) { S.crew = C.CREW; if (!first) addLog(t('hands', C.CREW)); }
+  S.destName = otherPort(name);
   fillRoster(!first);
   if (!first) { S.voyages++; addLog(t('moored', name, Math.floor(S.money)), true); }
   else addLog(t('mooredFirst', name, otherPort(name)));
@@ -216,7 +222,7 @@ function enterPort(name, first, towed) {
 }
 function buy(g) {
   const bp = buyPrice(g);
-  if (S.money < bp || holdUsed() >= C.HOLD) return false;
+  if (S.money < bp || holdUsed() >= holdCap()) return false;
   S.money -= bp; S.hold[g]++; S.paid[g] += bp; S.price[g] *= 1 + C.IMPACT; return true;
 }
 function sell(g) {
@@ -235,7 +241,7 @@ function repair() {
   S.money -= cost; S.hull = Math.min(C.HULL_START, S.hull + C.REPAIR_STEP); return true;
 }
 function castOff() {
-  dest = PORTS.find(p => p.name === otherPort(S.port));
+  dest = PORTS.find(p => p.name === (S.destName || otherPort(S.port)));
   S.state = 'sail'; S.press = null; S.msgsDone = new Set(); S.passed = new Set(); S.voyT = 0; S.pirateMet = false; E = null;
   Object.assign(S, { boost: 0, boostUsed: false, dumped: false, smokeUsed: false, holesIn: 0, crewLost: 0 });
   addLog(t('castOff', S.port, dest.name)); whistle();
@@ -328,7 +334,7 @@ cv.addEventListener('pointerdown', e => {
   if (S.state === 'pause') { S.state = 'sail'; return; }
   if (S.state === 'wrecked') { tow(); return; }
   if (S.state === 'title') { startGame(); return; }
-  if (S.state === 'crew' || S.state === 'card' || S.state === 'dev') { const b = hitBtn(e.clientX, e.clientY); if (b) { click(); b.act(); } return; }
+  if (S.state === 'crew' || S.state === 'card' || S.state === 'dev' || S.state === 'yard') { const b = hitBtn(e.clientX, e.clientY); if (b) { click(); b.act(); } return; }
   if (S.state === 'poster') { S.state = 'port'; return; }
   if (S.state === 'port') { portPress(e.clientX, e.clientY); return; }
   if (S.state === 'sail') {
@@ -557,7 +563,8 @@ function playerFire() {
   if (!E || E.mode === 'sunk' || S.out.gun > 0) return false;
   const p = pickGun(); if (S.gunR[p.k] > 0) return false;
   fire(S, E, S.ammo, p.axis, p.g, S.aim, 'us');
-  S.gunR[p.k] = S.gunMax[p.k] = p.g.reload * crewF(S.crew, C.CREW) * reloadF(S);
+  S.gunR[p.k] = S.gunMax[p.k] = p.g.reload * crewF(S.crew, C.CREW) * reloadF(S) * gunsK();
+  S.tutShots++;
   return true;
 }
 function shotsUpdate(dt) {
@@ -586,7 +593,7 @@ function modHit(tg, m, v) {
   }
 }
 function hit(s) {
-  const tg = s.tg, v = s.v, A = C.AIM[v.aim], k = v.inTime ? C.IN_TIME : 1, big = v.cal >= tg.size;
+  const tg = s.tg, v = s.v, A = C.AIM[v.aim], k = (v.inTime ? C.IN_TIME : 1) * (tg === S ? armorK() : 1), big = v.cal >= tg.size;
   let crew = 0;
   if (s.grape) { if (Math.random() < C.GRAPE_HIT) crew = 1; }
   else {
@@ -716,7 +723,7 @@ function contact() {
 }
 function board() {
   const money = Math.round(rnd(C.PRIZE[0], C.PRIZE[1]));
-  let n = 0; while (n < C.PRIZE_CARGO && holdUsed() < C.HOLD) { S.hold[GOODS[Math.floor(Math.random() * GOODS.length)].id]++; n++; }
+  let n = 0; while (n < C.PRIZE_CARGO && holdUsed() < holdCap()) { S.hold[GOODS[Math.floor(Math.random() * GOODS.length)].id]++; n++; }
   S.money += money;
   addLog(t('boarded', money, n), true); bell(); whistle(); vibrate([30, 30, 30, 30, 80]);
   floatTxt(E.x, E.y - 100, '+ƒ ' + money, '#f2d27a', 2); pirateBeaten('boarded'); E = null;
@@ -944,7 +951,7 @@ function seasonFx() { return R_.SEASON[season()]; }
 // ---- save on the phone (localStorage); later on a server
 function saveGame() {
   if (!S || S.state === 'title' || S.state === 'lang') return;
-  const d = { v: 1, money: S.money, hold: S.hold, paid: S.paid, coal: S.coal, hull: S.hull, port: S.port, voyages: S.voyages,
+  const d = { v: 1, up: S.up, tut: S.tut, money: S.money, hold: S.hold, paid: S.paid, coal: S.coal, hull: S.hull, port: S.port, voyages: S.voyages,
     roster: S.roster, ship: S.ship, fallen: S.fallen, stats: S.stats, dailyDone: S.dailyDone, bountyDone: S.bountyDone, seasonSeen: S.seasonSeen, unlocked: S.unlocked };
   try { localStorage.setItem(R_.SAVE_KEY, JSON.stringify(d)); } catch (e) {}
 }
@@ -956,7 +963,8 @@ function retentionInit() {   // called from reset()
 }
 function startGame() {   // the first tap on the title: continue the saved game or start a new one
   const d = loadSave();
-  if (d) { Object.assign(S, d); if (S.hull <= 0) S.hull = R_.TOW_HULL; S.state = 'port'; enterPort(d.port, true); }
+  if (d) { Object.assign(S, d); if (S.hull <= 0) S.hull = R_.TOW_HULL; if (d.tut == null) S.tut = TUT.length;
+    for (const n in MARKETS) if (!S.seen[n]) { S.seen[n] = { coal: MARKETS[n].coal }; GOODS.forEach(g => S.seen[n][g.id] = Math.round(MARKETS[n].prices[g.id] * (1 - C.SPREAD))); } S.state = 'port'; enterPort(d.port, true); }
   else enterPort(HOME, true);
 }
 function newGame() {
@@ -1032,7 +1040,7 @@ function fleeHud() {
   btn(x, y, w, h, L.dumpBtn, !S.dumped && holdUsed() > 0, dumpCargo, false); y += h + 4;
   btn(x, y, w, h, L.smokeBtn, !S.smokeUsed, smokeAd, false);
 }
-function speedMul() { return (S.boost > 0 ? R_.BOOST_SPEED : 1) * (S.dumped ? R_.DUMP_SPEED : 1); }
+function speedMul() { return engineK() * (S.boost > 0 ? R_.BOOST_SPEED : 1) * (S.dumped ? R_.DUMP_SPEED : 1); }
 function coalMul() { return S.boost > 0 ? R_.BOOST_COAL : 1; }
 
 // ---- defeat is not the end: a tug or the survivors bring her into the nearest market port
@@ -1065,10 +1073,11 @@ function dailyPlan(day) {
 let realRandom = Math.random;
 function dailyStart() {
   const p = dailyPlan(today());
-  if (S.dailyDone === p.day || S.port !== p.from || C.HOLD - holdUsed() < p.qty) return false;
+  if (S.dailyDone === p.day || S.port !== p.from || holdCap() - holdUsed() < p.qty) return false;
   S.hold[p.good] += p.qty;   // the shipper's goods: carried, not bought
   S.daily = Object.assign(p, { result: null });
   addLog(t('dailyTaken', L.g[p.good], p.qty, p.to, p.pay), true);
+  S.destName = p.to;
   realRandom = Math.random; Math.random = seeded(p.seed);   // same pirate, same sea for everyone today
   castOff(); return true;
 }
@@ -1148,13 +1157,15 @@ function posterScreen() {
   ctx.fillStyle = 'rgba(5,15,20,0.6)'; ctx.fillRect(0, 0, W, H); S.btns = [];
   const w = wanted(); paper(t('bountyPoster', w.name, w.ship, w.port, R_.BOUNTY_REWARD), 15);
 }
-function portExtras(px, fy, room) {   // footer buttons in port: crew, daily run, wanted poster
-  const p = dailyPlan(today()), bw = Math.min(96, (room - 16) / 3);
-  let x = px + 16;
-  btn(x, fy, bw, 34, L.crewBtn, true, () => { S.state = 'crew'; return true; }, false); x += bw + 6;
-  const done = S.dailyDone === p.day, here = S.port === p.from, fits = C.HOLD - holdUsed() >= p.qty;
-  btn(x, fy, bw, 34, done ? L.dailyDoneBtn : here ? '★ ' + L.dailyBtn : t('dailyThere', p.from), !done && here && fits, dailyStart, false); x += bw + 6;
-  if (bountyLive()) btn(x, fy, bw, 34, '☠ ' + L.wantedBtn, true, () => { S.state = 'poster'; return true; }, false);
+function portExtras(px, fy, room) {   // footer buttons in port: crew, daily run, shipyard, haven services, wanted poster
+  const p = dailyPlan(today()), done = S.dailyDone === p.day, here = S.port === p.from, fits = holdCap() - holdUsed() >= p.qty, m = MARKETS[S.port];
+  const B = [[L.crewBtn, true, () => { S.state = 'crew'; return true; }],
+    [done ? L.dailyDoneBtn : here ? '★ ' + L.dailyBtn : t('dailyThere', p.from), !done && here && fits, dailyStart]];
+  if (m.repair) B.push(['⚒ ' + L.yardBtn, true, () => { S.state = 'yard'; return true; }]);
+  if (m.haven) { B.push([t('hireBtn', HAVEN.FIGHTERS_COST), S.crew <= C.CREW && S.money >= HAVEN.FIGHTERS_COST, hireFighters]); B.push([t('rumourBtn', HAVEN.RUMOUR_COST), S.rumoured !== S.voyages && S.money >= HAVEN.RUMOUR_COST, rumours]); }
+  if (bountyLive()) B.push(['☠ ' + L.wantedBtn, true, () => { S.state = 'poster'; return true; }]);
+  const bw = Math.min(110, (room - 6 * (B.length - 1)) / B.length);
+  B.forEach(([l, ok, act], i) => btn(px + 16 + i * (bw + 6), fy, bw, 34, l, ok, act, false));
 }
 
 
@@ -1170,6 +1181,94 @@ function devScreen() {
   row('Сезон: ' + (L.seasons ? L.seasons[season()] : season()) + ' → следующий', () => { S.devSeason = (season() + 1) % 4; enterPort(S.port, true); S.state = 'dev'; return true; });
   row('+ƒ 1000', () => { S.money += 1000; saveGame(); return true; });
   row('Закрыть', () => { S.state = 'port'; return true; });
+}
+
+// ===================== MVP (docs/D_MVP.md): shipyard upgrades, more ports, pirate haven, first-minutes tutorial =====================
+const UP = {
+  MAX: 3, COST: [300, 700, 1500],
+  engine: 0.08,   // top speed +8% a level
+  armor: 0.2,     // holes and module hits on us -20% a level
+  guns: 0.12,     // reload -12% a level
+  hold: 6,        // +6 cargo a level
+  KEYS: ['engine', 'armor', 'guns', 'hold'],
+};
+const HAVEN = { FIGHTERS: 4, FIGHTERS_COST: 120, RUMOUR_COST: 40 };
+function ups() { if (!S.up) S.up = { engine: 0, armor: 0, guns: 0, hold: 0 }; return S.up; }
+function holdCap() { return C.HOLD + UP.hold * ups().hold; }
+function engineK() { return 1 + UP.engine * ups().engine; }
+function armorK() { return 1 - UP.armor * ups().armor; }
+function gunsK() { return 1 - UP.guns * ups().guns; }
+function buyUp(k) {
+  const lv = ups()[k], cost = UP.COST[lv];
+  if (lv >= UP.MAX || S.money < cost) return false;
+  S.money -= cost; S.up[k]++; addLog(t('upDone', L['up_' + k], S.up[k])); saveGame(); return true;
+}
+function yardScreen() {
+  ctx.fillStyle = 'rgba(5,15,20,0.55)'; ctx.fillRect(0, 0, W, H); S.btns = [];
+  const pw = Math.min(W - 24, 600), ph = H - 16, px = (W - pw) / 2, py = 8;
+  ctx.fillStyle = '#efe4c6'; ctx.fillRect(px, py, pw, ph);
+  ctx.strokeStyle = '#a8843f'; ctx.lineWidth = 1; ctx.strokeRect(px + 5, py + 5, pw - 10, ph - 10);
+  ctx.textAlign = 'left'; ctx.fillStyle = '#33260f'; ctx.font = 'bold 17px Georgia, serif';
+  const ttl = t('yardTitle', S.port.toUpperCase()); fitText(ttl, pw - 200, 17, 'bold '); ctx.fillText(ttl, px + 16, py + 28);
+  ctx.textAlign = 'right'; ctx.font = 'bold 14px Georgia, serif'; ctx.fillStyle = '#7a4e25'; ctx.fillText('ƒ ' + Math.floor(S.money), px + pw - 100, py + 28);
+  btn(px + pw - 86, py + 12, 72, 26, L.back, true, () => { S.state = 'port'; return true; }, false);
+  const top = py + 50, rh = Math.min(64, (ph - 60) / UP.KEYS.length);
+  UP.KEYS.forEach((k, i) => {
+    const y = top + i * rh, lv = ups()[k];
+    if (i % 2) { ctx.fillStyle = 'rgba(168,132,63,0.1)'; ctx.fillRect(px + 8, y, pw - 16, rh); }
+    ctx.textAlign = 'left'; ctx.fillStyle = '#33260f'; ctx.font = 'bold 15px Georgia, serif'; ctx.fillText(L['up_' + k] + '  ' + '★'.repeat(lv) + '☆'.repeat(UP.MAX - lv), px + 18, y + rh / 2 - 3);
+    ctx.font = 'italic 12px Georgia, serif'; ctx.fillStyle = '#6b5a3a'; const d = L['upd_' + k]; fitText(d, pw - 200, 12, 'italic '); ctx.fillText(d, px + 18, y + rh / 2 + 14);
+    const can = lv < UP.MAX && S.money >= UP.COST[lv];
+    btn(px + pw - 150, y + rh / 2 - 15, 134, 30, lv >= UP.MAX ? L.upMax : t('upBuy', UP.COST[lv]), can, () => buyUp(k), false);
+  });
+}
+// ---- the pirate haven: black market prices, fighters for hire, tavern rumours
+function isHaven() { return !!(MARKETS[S.port] && MARKETS[S.port].haven); }
+function hireFighters() {
+  if (S.crew > C.CREW || S.money < HAVEN.FIGHTERS_COST) return false;
+  S.money -= HAVEN.FIGHTERS_COST; S.crew = C.CREW + HAVEN.FIGHTERS; addLog(t('fightersLog', HAVEN.FIGHTERS)); return true;
+}
+function rumours() {
+  if (S.money < HAVEN.RUMOUR_COST || S.rumoured === S.voyages) return false;
+  S.money -= HAVEN.RUMOUR_COST; S.rumoured = S.voyages;
+  for (const n in MARKETS) { S.seen[n] = S.seen[n] || {}; GOODS.forEach(g => S.seen[n][g.id] = Math.round(MARKETS[n].prices[g.id] * seasonGood(g.id) * (1 - C.SPREAD))); S.seen[n].coal = MARKETS[n].coal; }
+  addLog(t('rumourLog')); return true;
+}
+function seasonGood(g) { return seasonFx().goods[g] || 1; }
+// ---- where to next: the cast-off button sails to S.destName; the arrow button steps through the market ports
+function marketNames() { return Object.keys(MARKETS).filter(n => n !== S.port); }
+function nextDest() { const l = marketNames(), i = l.indexOf(S.destName); S.destName = l[(i + 1) % l.length]; return true; }
+function distKm(a, b) { const p = PORTS.find(p => p.name === a), q = PORTS.find(p => p.name === b); return Math.hypot(p.x - q.x, p.y - q.y); }
+// ---- tutorial: one hint at a time, each waits for the player to do the thing
+const TUT = [
+  { st: 'port', done: () => holdUsed() > 0 || S.state === 'sail' },
+  { st: 'sail', done: () => S.engine >= 3 || S.ordered >= 3 },
+  { st: 'sail', done: () => S.tutT > 12 },
+  { st: 'sail', when: () => E && E.mode !== 'sunk', done: () => S.tutShots > 0 },
+  { st: 'sail', done: () => S.tutT > 8 },
+  { st: 'sail', when: () => Math.hypot(dest.px - S.x, dest.py - S.y) < 2.5 * K, done: () => S.state === 'port' },
+];
+function tutTick(dt) {
+  if (S.tut == null || S.tut >= TUT.length) return;
+  const s = TUT[S.tut];
+  if (s.when && !s.when()) return;
+  S.tutT = (S.tutT || 0) + dt;
+  if (s.done()) { S.tut++; S.tutT = 0; if (S.tut >= TUT.length) saveGame(); }
+}
+function tutBanner() {
+  if (S.tut == null || S.tut >= TUT.length) return;
+  const s = TUT[S.tut]; if (s.st !== S.state || (s.when && !s.when())) return;
+  const text = L['tut' + S.tut]; if (!text) return;
+  const w = Math.min(W - 40, 430); ctx.font = '13px Georgia, serif';
+  const lines = wrap(text, w - 24), h = lines.length * 17 + 14;
+  const x = (W - w) / 2, y = S.state === 'port' ? H - h - 62 : 92;
+  const pulse = 0.75 + 0.25 * Math.sin(performance.now() / 260);
+  ctx.save(); ctx.globalAlpha = 0.94;
+  ctx.fillStyle = '#2b2113'; rrect(x, y, w, h, 8); ctx.fill();
+  ctx.strokeStyle = 'rgba(242,210,122,' + pulse + ')'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#f6ead0'; ctx.textAlign = 'center';
+  lines.forEach((l, i) => ctx.fillText(l, W / 2, y + 20 + i * 17));
+  ctx.restore();
 }
 
 // ===================== DRAW =====================
@@ -1223,6 +1322,7 @@ function draw() {
   destArrow(); fxText(sx, sy); slowVignette();
   gauges(); purse(); speaker(); drumCtl(); ctx.save(); ctx.globalAlpha = C.CTRL_ALPHA; wheelCtl(); ctx.restore(); ctx.globalAlpha = 1; stunHud(); logBook(); combatHud(); fleeHud(); seaLangBtn(); pauseBtn();
   if (S.state !== 'sail') overlay();
+  tutBanner();
   if (H > W) rotateHint();
 }
 function hull(ox, oy) {
@@ -1479,6 +1579,7 @@ function paper(text, size) {
 function overlay() {
   if (S.state === 'port') { portScreen(); return; }
   if (S.state === 'crew') { crewScreen(); return; }
+  if (S.state === 'yard') { yardScreen(); return; }
   if (S.state === 'dev') { portScreen(); devScreen(); return; }
   if (S.state === 'card') { cardScreen(); return; }
   if (S.state === 'poster') { portScreen(); posterScreen(); return; }
@@ -1510,7 +1611,7 @@ function purse() {
   ctx.textAlign = 'left'; ctx.fillStyle = '#f2d27a'; ctx.font = 'bold 14px Georgia, serif';
   ctx.fillText('ƒ ' + Math.floor(S.money), 16, 25);
   ctx.fillStyle = '#f3e6bf'; ctx.font = '10px Georgia, serif';
-  ctx.fillText(L.hold + ' ' + holdUsed() + '/' + C.HOLD, 16, 38);
+  ctx.fillText(L.hold + ' ' + holdUsed() + '/' + holdCap(), 16, 38);
   ctx.fillStyle = S.crew < C.CREW / 2 ? '#ff9a80' : '#f3e6bf'; ctx.fillText(crewTxt, 16, 51);
   ctx.restore();
 }
@@ -1528,7 +1629,7 @@ function btn(x, y, w, h, label, ok, act, repeat) {
 // ---- the market at the quay
 function portScreen() {
   ctx.fillStyle = 'rgba(5,15,20,0.55)'; ctx.fillRect(0, 0, W, H);
-  const pw = Math.min(W - 24, 600), ph = H - 16, px = (W - pw) / 2, py = 8, m = MARKETS[S.port], other = otherPort(S.port);
+  const pw = Math.min(W - 24, 600), ph = H - 16, px = (W - pw) / 2, py = 8, m = MARKETS[S.port], other = S.destName || otherPort(S.port);
   S.btns = [];
   ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(px + 3, py + 3, pw, ph);
   ctx.fillStyle = '#efe4c6'; ctx.fillRect(px, py, pw, ph);
@@ -1538,7 +1639,7 @@ function portScreen() {
   ctx.textAlign = 'right'; ctx.font = 'italic 12px Georgia, serif'; ctx.fillStyle = '#6b5a3a';
   ctx.fillText(t('voyage', clock(), S.voyages + 1), px + pw - 16, py + 26);
   ctx.textAlign = 'left'; ctx.font = '13px Georgia, serif'; ctx.fillStyle = '#33260f';
-  const stl = t('status', Math.floor(S.money), holdUsed() + '/' + C.HOLD, Math.floor(S.coal) + '/' + C.COAL_START, Math.round(S.hull)); fitText(stl, pw - 150, 13, ''); ctx.fillText(stl, px + 16, py + 47);
+  const stl = t('status', Math.floor(S.money), holdUsed() + '/' + holdCap(), Math.floor(S.coal) + '/' + C.COAL_START, Math.round(S.hull)); fitText(stl, pw - 150, 13, ''); ctx.fillText(stl, px + 16, py + 47);
   btn(px + pw - 72, py + 33, 56, 22, '🌐 ' + langCode.toUpperCase(), true, openLang, false);
   if (DEV_MENU) btn(px + pw - 122, py + 33, 44, 22, 'DEV', true, () => { S.state = 'dev'; return true; }, false);
   const rows = GOODS.length + 1 + (m.repair ? 1 : 0), top = py + 72, foot = 50;
@@ -1565,7 +1666,7 @@ function portScreen() {
     const bp = buyPrice(g.id), q = S.hold[g.id], there = S.seen[other][g.id];
     const by = row(i, L.g[g.id], bp, sellPrice(g.id), there, there > bp, q ? q + '  (' + t('paid', Math.round(S.paid[g.id] / q)) + ')' : '-');
     btn(sellX, by, bw, bh, L.bSell, q > 0, () => sell(g.id), true);
-    btn(buyX, by, bw, bh, L.bBuy, S.money >= bp && holdUsed() < C.HOLD, () => buy(g.id), true);
+    btn(buyX, by, bw, bh, L.bBuy, S.money >= bp && holdUsed() < holdCap(), () => buy(g.id), true);
   });
   let i = GOODS.length;
   const cy = row(i, L.coalRow, S.coalPrice, '-', S.seen[other].coal, false, t('bunker', Math.floor(S.coal) + '/' + C.COAL_START));
@@ -1578,9 +1679,10 @@ function portScreen() {
     const ry = row(i, L.repair, cost, '-', '', false, Math.round(S.hull) + '%  (' + t('aGo', C.REPAIR_STEP) + ')');
     btn(buyX, ry, bw, bh, L.bMend, S.hull < C.HULL_START && S.money >= cost, repair, true);
   }
-  const fy = py + ph - foot + 8, fw = Math.min(220, pw * 0.36);
-  portExtras(px, fy, pw - fw - 32);
-  btn(px + pw - 16 - fw, fy, fw, 34, t('bCast', other.toUpperCase()), true, castOff, false);
+  const fy = py + ph - foot + 8, fw = Math.min(200, pw * 0.32);
+  portExtras(px, fy, pw - fw - 32 - 42);
+  btn(px + pw - 16 - fw - 42, fy, 36, 34, '⇄', marketNames().length > 1, nextDest, false);
+  btn(px + pw - 16 - fw, fy, fw, 34, t('bCast', other.toUpperCase()) + ' ' + distKm(S.port, other).toFixed(0) + ' km', true, castOff, false);
 }
 function rotateHint() { ctx.fillStyle = 'rgba(5,15,20,0.85)'; ctx.fillRect(0, 0, W, H); paper(t('rotate'), 16); }
 
@@ -1591,7 +1693,7 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   // hold a BUY or SELL button to keep trading
   if (S.press && S.state === 'port' && now > S.press.next) { if (S.press.b.act()) click(); S.press.next = now + 110; }
-  update(dt); draw(); requestAnimationFrame(frame);
+  update(dt); if (S.state === 'sail' || S.state === 'port') tutTick(dt); draw(); requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 window.DBG = { get S() { return S; }, C, enterPort, castOff, buy, sell, setLang: c => { langCode = setLang(c); },
