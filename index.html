@@ -1270,16 +1270,19 @@ function tutBanner() {
   if (S.tut == null || S.tut >= TUT.length) return;
   const s = TUT[S.tut]; if (s.st !== S.state || (s.when && !s.when())) return;
   const text = L['tut' + S.tut]; if (!text) return;
-  const w = Math.min(W - 40, 430); ctx.font = '13px Georgia, serif';
-  const lines = wrap(text, w - 24), h = lines.length * 17 + 14;
-  const x = (W - w) / 2, y = S.state === 'port' ? H - h - 62 : 92;
-  const pulse = 0.75 + 0.25 * Math.sin(performance.now() / 260);
-  ctx.save(); ctx.globalAlpha = 0.94;
+  const w = Math.min(W - 60, 340); ctx.font = '12px Georgia, serif';
+  const lines = wrap(text, w - 30), h = lines.length * 15 + 12;
+  const x = (W - w) / 2, y = S.state === 'port' ? H - h - 62 : 56;
+  ctx.save(); ctx.globalAlpha = 0.5;
   ctx.fillStyle = '#2b2113'; rrect(x, y, w, h, 8); ctx.fill();
-  ctx.strokeStyle = 'rgba(242,210,122,' + pulse + ')'; ctx.lineWidth = 2; ctx.stroke();
-  ctx.fillStyle = '#f6ead0'; ctx.textAlign = 'center';
-  lines.forEach((l, i) => ctx.fillText(l, W / 2, y + 20 + i * 17));
+  ctx.strokeStyle = 'rgba(242,210,122,0.6)'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.globalAlpha = 0.9; ctx.fillStyle = '#f6ead0'; ctx.textAlign = 'center';
+  lines.forEach((l, i) => ctx.fillText(l, W / 2 - 6, y + 17 + i * 15));
+  const cx = x + w - 10, cy = y + 10;
+  ctx.globalAlpha = 0.9; ctx.fillStyle = '#c0392b'; ctx.beginPath(); ctx.arc(cx, cy, 8, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(cx - 3, cy - 3); ctx.lineTo(cx + 3, cy + 3); ctx.moveTo(cx + 3, cy - 3); ctx.lineTo(cx - 3, cy + 3); ctx.stroke();
   ctx.restore();
+  S.btns.unshift({ x: cx - 16, y: cy - 16, w: 32, h: 32, ok: true, act: () => { S.tut++; S.tutT = 0; if (S.tut >= TUT.length) saveGame(); return true; }, repeat: false });
 }
 
 // ===================== DRAW =====================
