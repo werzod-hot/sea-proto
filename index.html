@@ -452,7 +452,7 @@ function update(dtReal) {
   } else { S.x = nx; S.y = ny; }
   S.shake = Math.max(0, S.shake - dt);
   S.voyT += dt;
-  if (C.PIRATE_EVERY_VOYAGE && !E && !S.pirateMet && S.voyT > (S.daily ? S.daily.pirate.at : C.PIRATE_AFTER)) S.pirateMet = spawnPirate();
+  if (pirateAllowed() && !E && !S.pirateMet && S.voyT > (S.daily ? S.daily.pirate.at : C.PIRATE_AFTER)) S.pirateMet = spawnPirate();
   if (S.hintAt && S.t > S.hintAt) { S.hintAt = 0; addLog(t('rollHint')); }
   if (E) enemyUpdate(dt);
   if (E) contact();
@@ -512,6 +512,14 @@ function shipTick(sh, dt) {
   if (sh.flood > 0) { const d = Math.min(sh.flood, C.FLOOD_RATE * dt); sh.flood -= d; sh.hull = Math.max(0, sh.hull - d); }
 }
 function modColor(sh, m) { return sh.out[m] > 0 ? '#ff5a3a' : sh.mod[m] < C.MOD_WEAK ? '#ffc94a' : 'rgba(239,226,187,0.9)'; }
+// how often a pirate shows up: 'normal' = every other voyage (always on the first and on the daily run), 'always', 'off' (DEV menu)
+let PIRATES = localStorage.getItem('seaD.dev.pirates') || 'normal';
+function pirateAllowed() {
+  if (PIRATES === 'off') return false;
+  if (PIRATES === 'always' || S.daily || S.voyages === 0) return true;
+  if (S.rollFor !== S.voyages) { S.rollFor = S.voyages; S.rollRes = Math.random() < 0.5; }
+  return S.rollRes;
+}
 function spawnPirate() {
   const b0 = bearing(S.x, S.y, dest.px, dest.py);
   for (let k = 0; k < 24; k++) {
@@ -815,6 +823,7 @@ function drawEnemy(sx, sy) {
   ctx.fillStyle = e.flash > 0 ? '#fff4dc' : '#5b2b1d'; hull(0, 0);
   if (water > 0.02) { ctx.fillStyle = 'rgba(40,95,140,' + Math.min(0.8, water * 0.9) + ')'; hull(0, 0); }   // she settles as she floods
   ctx.fillStyle = '#3a2a1a'; ctx.fillRect(-4, -5, 8, 11);
+  floodOverlay(water + e.flood / 100);
   ctx.fillStyle = e.out.engine > 0 ? '#5a1a10' : '#111'; ctx.beginPath(); ctx.arc(0, -1, 2.6, 0, 7); ctx.fill();
   ctx.fillStyle = '#0a0a0a';                                       // major holes along her sides
   for (let i = 0; i < e.holes.major; i++) { ctx.beginPath(); ctx.ellipse(i % 2 ? 6.5 : -6.5, -10 + i * 7, 1.6, 2.6, 0, 0, 7); ctx.fill(); }
@@ -912,6 +921,17 @@ function stunHud() {
 }
 // pause: a button at sea, P or Esc on a keyboard, and on its own when the phone hides the page
 function pauseGame() { if (S.state !== 'sail') return false; S.state = 'pause'; ptrs.clear(); S.press = null; return true; }
+function showHelp() { S.tut = S.state === 'port' ? 0 : 1; S.tutT = 0; return true; }   // onboarding on request
+function helpBtn() { if (S.state === 'sail') btn(W - 190, 9, 26, 26, '?', true, showHelp, false); }
+function devSea() {   // DEV only: spawn entities and skip the voyage
+  if (!DEV_MENU || S.state !== 'sail') return;
+  const B = [['☠+', () => { E = null; S.forceBounty = false; S.pirateMet = true; spawnPirate(); return true; }],
+    ['☠★', () => { E = null; S.unlocked = true; S.bountyDone = ''; S.forceBounty = true; S.pirateMet = true; spawnPirate(); return true; }],
+    ['☠×', () => { E = null; return true; }],
+    ['→', () => { const b = bearing(S.x, S.y, dest.px, dest.py); for (const k of [2.2, 1.6, 2.8]) { const x = dest.px - Math.sin(rad(b)) * k * K, y = dest.py + Math.cos(rad(b)) * k * K; if (openWater(x, y, 150)) { S.x = x; S.y = y; break; } } return true; }],
+    ['♻', () => { S.coal = C.COAL_START; S.hull = C.HULL_START; fixShip(S); return true; }]];
+  B.forEach(([l, a], i) => btn(W / 2 - 122 + i * 50, 90, 44, 26, l, true, a, false));
+}
 function pauseBtn() { if (S.state === 'sail') btn(W - 156, 9, 48, 26, '❚❚', true, pauseGame, false); }
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
 function openLang() { S.langBack = S.state; S.state = 'lang'; ptrs.clear(); S.press = null; return true; }
@@ -1190,6 +1210,7 @@ function devScreen() {
   row('☠ Пират месяца в следующем рейсе', () => { S.unlocked = true; S.bountyDone = ''; S.forceBounty = true; saveGame(); S.state = 'port'; return true; });
   row('Рейс дня ещё раз', () => { S.dailyDone = ''; saveGame(); S.state = 'port'; return true; });
   row('Сезон: ' + (L.seasons ? L.seasons[season()] : season()) + ' → следующий', () => { S.devSeason = (season() + 1) % 4; enterPort(S.port, true); S.state = 'dev'; return true; });
+  row('Пираты: ' + ({ normal: 'через рейс', always: 'каждый рейс', off: 'выключены' })[PIRATES] + ' (нажми, чтобы сменить)', () => { PIRATES = PIRATES === 'normal' ? 'always' : PIRATES === 'always' ? 'off' : 'normal'; localStorage.setItem('seaD.dev.pirates', PIRATES); return true; });
   row('+ƒ 1000', () => { S.money += 1000; saveGame(); return true; });
   row('Закрыть', () => { S.state = 'port'; return true; });
 }
@@ -1327,6 +1348,7 @@ function draw() {
   ctx.fillStyle = '#d9cfb6'; ctx.fillRect(-4.5, -6, 9, 14);
   ctx.fillStyle = '#a33a2a'; ctx.beginPath(); ctx.arc(0, -3, 3.2, 0, 7); ctx.fill();
   ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(0, -3, 1.6, 0, 7); ctx.fill();
+  floodOverlay((C.HULL_START - S.hull + S.flood) / C.HULL_START);
   ctx.restore();
   if (E) rangeRings(sx, sy);
   if (E) drawEnemy(sx, sy);
@@ -1335,7 +1357,7 @@ function draw() {
   S.smoke.forEach(s => { const a = 0.45 * (1 - s.a / 3.2) * (0.5 + s.dark * 0.4); ctx.fillStyle = 'rgba(40,40,40,' + a + ')'; ctx.beginPath(); ctx.arc(s.x, s.y, s.r / C.ZOOM * 0.6, 0, 7); ctx.fill(); });
   ctx.restore();
   destArrow(); fxText(sx, sy); slowVignette();
-  gauges(); purse(); speaker(); drumCtl(); ctx.save(); ctx.globalAlpha = C.CTRL_ALPHA; wheelCtl(); ctx.restore(); ctx.globalAlpha = 1; stunHud(); logBook(); combatHud(); fleeHud(); seaLangBtn(); pauseBtn();
+  gauges(); purse(); speaker(); drumCtl(); ctx.save(); ctx.globalAlpha = C.CTRL_ALPHA; wheelCtl(); ctx.restore(); ctx.globalAlpha = 1; stunHud(); logBook(); combatHud(); fleeHud(); seaLangBtn(); pauseBtn(); helpBtn(); devSea();
   if (S.state !== 'sail') overlay();
   tutBanner();
   if (H > W) rotateHint();
@@ -1348,6 +1370,16 @@ function rangeRings(sx, sy) {   // translucent rings: how far our balls and his 
   ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.arc(W / 2 + sx, H / 2 + sy, ours, 0, 7); ctx.fill(); ctx.stroke();
   ctx.fillStyle = 'rgba(220,70,50,0.06)'; ctx.strokeStyle = 'rgba(235,100,80,0.4)'; ctx.beginPath(); ctx.arc(ex, ey, his, 0, 7); ctx.fill(); ctx.stroke();
   ctx.restore();
+}
+// water coming in over the deck: rises from the stern, with a foam line (frac 0..1)
+function floodOverlay(frac) {
+  if (frac < 0.04) return;
+  ctx.save(); ctx.beginPath(); ctx.moveTo(0, -24); ctx.quadraticCurveTo(9, -12, 8, 14); ctx.lineTo(6, 20); ctx.lineTo(-6, 20); ctx.lineTo(-8, 14); ctx.quadraticCurveTo(-9, -12, 0, -24); ctx.clip();
+  const top = 21 - 45 * Math.min(0.9, frac), now = performance.now() / 220;
+  ctx.fillStyle = 'rgba(28,82,128,0.82)'; ctx.fillRect(-10, top, 20, 50);
+  ctx.strokeStyle = 'rgba(235,248,250,0.9)'; ctx.lineWidth = 1.3; ctx.beginPath();
+  for (let x = -9; x <= 9; x += 3) { const y = top + Math.sin(x * 0.9 + now) * 0.9; x === -9 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
+  ctx.stroke(); ctx.restore();
 }
 function hull(ox, oy) {
   ctx.beginPath(); ctx.moveTo(ox, oy - 24); ctx.quadraticCurveTo(ox + 9, oy - 12, ox + 8, oy + 14);
@@ -1665,7 +1697,8 @@ function portScreen() {
   ctx.textAlign = 'left'; ctx.font = '13px Georgia, serif'; ctx.fillStyle = '#33260f';
   const stl = t('status', Math.floor(S.money), holdUsed() + '/' + holdCap(), Math.floor(S.coal) + '/' + C.COAL_START, Math.round(S.hull)); fitText(stl, pw - 150, 13, ''); ctx.fillText(stl, px + 16, py + 47);
   btn(px + pw - 72, py + 33, 56, 22, '🌐 ' + langCode.toUpperCase(), true, openLang, false);
-  if (DEV_MENU) btn(px + pw - 122, py + 33, 44, 22, 'DEV', true, () => { S.state = 'dev'; return true; }, false);
+  btn(px + pw - 102, py + 33, 26, 22, '?', true, showHelp, false);
+  if (DEV_MENU) btn(px + pw - 152, py + 33, 44, 22, 'DEV', true, () => { S.state = 'dev'; return true; }, false);
   const rows = GOODS.length + 1 + (m.repair ? 1 : 0), top = py + 72, foot = 50;
   const rh = Math.min(40, (py + ph - foot - top) / rows), bw = 58, bh = Math.min(30, rh - 6);
   const cx = { name: px + 16, buy: px + pw * 0.30, sell: px + pw * 0.40, seen: px + pw * 0.51, hold: px + pw * 0.60 };

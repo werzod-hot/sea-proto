@@ -63,6 +63,8 @@ const Q = [
     [24, 'Размер кораблей и обзор', 'Корабли стали меньше. Теперь видно, что вокруг, или всё ещё тесно?', ['Обзор хороший', 'Всё ещё тесно', 'Слишком мелко']],
     [25, 'Деньги до первого улучшения', 'Сколько рейсов понадобилось, чтобы купить первое улучшение в верфи (300)? Напиши число в поле ниже.', ['Быстро (до 5 рейсов)', '5-10 рейсов', 'Дольше 10, скучно']],
     [26, 'Выгода пиратского убежища', 'Убежище: найм бойцов за 120 и слухи за 40. Окупается ли это?', ['Окупается', 'Дорого', 'Не пробовал']],
+    [28, 'Кнопка «?» (обучение по запросу)', 'В порту и в море рядом с паузой есть «?». Нажми: подсказки идут заново. Удобно?', ['Удобно', 'Не нашёл кнопку', 'Не нужна']],
+    [29, 'Затопление палубы', 'Когда корабль набирает воду, палуба заливается от кормы с пенной линией. Видно ли это у тебя и у пирата?', ['Видно хорошо', 'Видно слабо', 'Не заметил']],
     [27, 'Название', 'Coal & Cannon (уголь и пушка). Нравится? Запасной вариант: Smoke & Cannon (дым и пушки). Напиши в поле ниже, какое лучше.', ['Coal & Cannon', 'Smoke & Cannon', 'Оба не нравятся']],
   ]],
   ['Общее', [
@@ -91,7 +93,7 @@ function collect() {
   document.querySelectorAll('textarea').forEach(el => { if (el.value.trim()) a[el.name] = el.value.trim(); });
   return a;
 }
-function update() { const a = collect(); localStorage.setItem(KEY, JSON.stringify(a)); document.getElementById('cnt').textContent = 'Отвечено ' + Object.keys(a).filter(k => k[0] === 'q').length + ' из 27'; }
+function update() { const a = collect(); localStorage.setItem(KEY, JSON.stringify(a)); document.getElementById('cnt').textContent = 'Отвечено ' + Object.keys(a).filter(k => k[0] === 'q').length + ' из 29'; }
 document.addEventListener('input', update); document.addEventListener('change', update); update();
 function copyAll() {
   const a = collect(), lines = [];
