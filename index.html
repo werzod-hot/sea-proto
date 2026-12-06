@@ -17,7 +17,9 @@
 // ===================== CONSTANTS (all tunable numbers) =====================
 const C = {
   PX_PER_KM: 340,
-  ZOOM: 0.3,              // camera zoom: lower = more coast visible
+  ZOOM: 0.27,             // camera zoom: lower = more coast visible
+  SHIP_SCALE: 0.9, EN_SCALE: 0.75, // ship sprites on screen (smaller = better view around)
+  RANGE_SHOW: 1000,       // world px: the gun range rings appear when a ship is closer than this
   // telegraph notches, index 0..5: full astern, half astern, stop, slow, half, full ahead
   NOTCH_SPEED: [-45, -22, 0, 48, 88, 135],          // world px/s
   NOTCH_COAL:  [0.9, 0.35, 0.02, 0.16, 0.48, 1.55],  // coal units per second
@@ -807,7 +809,7 @@ function modRow(sh, cx, y, size) {
 function drawEnemy(sx, sy) {
   const e = E, [px, py] = scr(e.x, e.y, sx, sy);
   if (px < -60 || px > W + 60 || py < -60 || py > H + 60) return;
-  const sink = e.mode === 'sunk' ? Math.min(1, e.sinkT / 3) : 0, sc = 1.1 * (1 - sink * 0.5), water = 1 - e.hull / 100;
+  const sink = e.mode === 'sunk' ? Math.min(1, e.sinkT / 3) : 0, sc = C.EN_SCALE * (1 - sink * 0.5), water = 1 - e.hull / 100;
   ctx.save(); ctx.translate(px, py); ctx.rotate(rad(e.h) + water * 0.25); ctx.scale(sc * (1 - 0.07 * Math.abs(e.roll)) * (1 - water * 0.15), sc); ctx.globalAlpha = 1 - sink;
   ctx.fillStyle = 'rgba(0,0,0,0.25)'; hull(3 + e.roll * 3, 4);
   ctx.fillStyle = e.flash > 0 ? '#fff4dc' : '#5b2b1d'; hull(0, 0);
@@ -1307,13 +1309,14 @@ function draw() {
   ctx.restore();
   // ship, always in the centre of the screen
   ctx.save(); ctx.translate(W / 2 + sx, H / 2 + sy); ctx.rotate(rad(S.h));
-  ctx.translate(-S.recoilSide * S.recoil * 6, 0); ctx.scale(1.35 * (1 - 0.07 * Math.abs(S.roll)), 1.35);   // recoil and roll
+  ctx.translate(-S.recoilSide * S.recoil * 6, 0); ctx.scale(C.SHIP_SCALE * (1 - 0.07 * Math.abs(S.roll)), C.SHIP_SCALE);   // recoil and roll
   ctx.fillStyle = 'rgba(0,0,0,0.25)'; hull(3 + S.roll * 3, 4);
   ctx.fillStyle = '#2b2b2b'; hull(0, 0);
   ctx.fillStyle = '#d9cfb6'; ctx.fillRect(-4.5, -6, 9, 14);
   ctx.fillStyle = '#a33a2a'; ctx.beginPath(); ctx.arc(0, -3, 3.2, 0, 7); ctx.fill();
   ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(0, -3, 1.6, 0, 7); ctx.fill();
   ctx.restore();
+  if (E) rangeRings(sx, sy);
   if (E) drawEnemy(sx, sy);
   if (E && E.wanted && E.mode !== 'sunk') { const [wx, wy] = scr(E.x, E.y, sx, sy); ctx.font = 'bold 13px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffcf7a'; ctx.fillText('☠ ' + E.wanted, wx, wy + 52); }
   ctx.save(); world(sx, sy);
@@ -1324,6 +1327,15 @@ function draw() {
   if (S.state !== 'sail') overlay();
   tutBanner();
   if (H > W) rotateHint();
+}
+function rangeRings(sx, sy) {   // translucent rings: how far our balls and his can fly, shown when a ship is near
+  if (E.mode === 'sunk' || Math.hypot(E.x - S.x, E.y - S.y) > C.RANGE_SHOW) return;
+  const [ex, ey] = scr(E.x, E.y, sx, sy), ours = (S.ammo === 'grape' ? Math.min(C.GRAPE_RANGE, C.GUNS.side.range) : C.GUNS.side.range) * C.ZOOM, his = (E.gun || C.EN_GUN).range * C.ZOOM;
+  ctx.save(); ctx.lineWidth = 1.5;
+  ctx.setLineDash([6, 6]);
+  ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.arc(W / 2 + sx, H / 2 + sy, ours, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = 'rgba(220,70,50,0.06)'; ctx.strokeStyle = 'rgba(235,100,80,0.4)'; ctx.beginPath(); ctx.arc(ex, ey, his, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.restore();
 }
 function hull(ox, oy) {
   ctx.beginPath(); ctx.moveTo(ox, oy - 24); ctx.quadraticCurveTo(ox + 9, oy - 12, ox + 8, oy + 14);
