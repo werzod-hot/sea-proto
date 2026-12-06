@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="screen-orientation" content="landscape">
-<title>Steam Bridge (prototype D)</title>
+<title>Coal &amp; Cannon (prototype D)</title>
 <style>
   html,body{margin:0;height:100%;background:#0b1a24;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
   canvas{display:block;position:fixed;left:0;top:0}
@@ -43,7 +43,7 @@ const C = {
   CORNER_R: 0.414,        // radius of the wheel and drum, share of screen height (only a quarter is visible)
   CTRL_ALPHA: 0.5,        // the drum and the wheel are half see-through so the sea shows under them
   HUD_ALPHA: 0.85,
-  VOL: { engine: 0.55, sea: 0.35, telegraph: 0.7, bell: 0.6, click: 0.5, wheelClick: 0.45, bump: 1, whistle: 0.6, gun: 0.9 },
+  VOL: { engine: 0.55, sea: 0.35, telegraph: 0.7, bell: 0.6, click: 0.5, wheelClick: 0.45, bump: 1, whistle: 0.6, gun: 0.9, wood: 0.9, ram: 1 },
   LOOP_PAD: 0.1,
   WHEEL_CLICK_EVERY: 0.26, // rad of wheel turn between pawl clicks (about 15 deg)
   WHEEL_CLICK_PITCH: 0.7,  // lower than the telegraph drum click
@@ -52,7 +52,7 @@ const C = {
   START_MONEY: 400,
   HOLD: 20,               // cargo units the hold takes (coal has its own bunker)
   SPREAD: 0.04,           // the merchant buys 4% under and sells 4% over the market price
-  IMPACT: 0.015,          // each unit you buy lifts the price 1.5%, each unit you sell drops it 1.5%
+  IMPACT: 0.01,           // each unit you buy lifts the price 1%, each unit you sell drops it 1% (balance: tools/econ_d.py)
   PRICE_DRIFT: 0.1,       // on every arrival prices move up to 10% either way
   REPAIR_COST: 4,         // fl per 1% of hull, home port only
   REPAIR_STEP: 5,
@@ -114,11 +114,11 @@ const PORTS = [
 ];
 // Market ports. Base prices: Pirano has the salt pans and Istrian oil, Trieste the coffee and cloth of a world port.
 const MARKETS = {
-  Trieste: { prices: { salt: 44, oil: 80, coffee: 50, cloth: 40 }, coal: 5, repair: true,  depart: { x: 14.6, y: 6.9, h: 245 } },
-  Pirano:  { prices: { salt: 22, oil: 56, coffee: 78, cloth: 64 }, coal: 8, repair: false, depart: { x: 6.6, y: 12.4, h: 50 } },
-  Muggia:  { prices: { salt: 40, oil: 74, coffee: 58, cloth: 46 }, coal: 6, repair: false, depart: { x: 15.0, y: 9.7, h: 270 } },
-  Capodistria: { prices: { salt: 27, oil: 60, coffee: 70, cloth: 58 }, coal: 7, repair: false, depart: { x: 13.5, y: 12.3, h: 320 } },
-  'Porto Nero': { prices: { salt: 36, oil: 70, coffee: 42, cloth: 33 }, coal: 9, repair: false, haven: true, depart: { x: 1.5, y: -0.9, h: 180 } }, // black market: smuggled coffee and cloth
+  Trieste: { prices: { salt: 50, oil: 88, coffee: 48, cloth: 40 }, coal: 5, repair: true,  depart: { x: 14.6, y: 6.9, h: 245 } },
+  Pirano:  { prices: { salt: 32, oil: 56, coffee: 75, cloth: 62 }, coal: 8, repair: false, depart: { x: 6.6, y: 12.4, h: 50 } },
+  Muggia:  { prices: { salt: 32, oil: 88, coffee: 48, cloth: 62 }, coal: 6, repair: false, depart: { x: 15.0, y: 9.7, h: 270 } },
+  Capodistria: { prices: { salt: 50, oil: 56, coffee: 75, cloth: 40 }, coal: 7, repair: false, depart: { x: 13.5, y: 12.3, h: 320 } },
+  'Porto Nero': { prices: { salt: 60, oil: 105, coffee: 33, cloth: 28 }, coal: 9, repair: false, haven: true, depart: { x: 1.5, y: -0.9, h: 180 } }, // black market: smuggled coffee and cloth
 };
 const GOODS = [
   { id: 'salt' }, { id: 'oil' }, { id: 'coffee' }, { id: 'cloth' },
@@ -258,7 +258,7 @@ function portPress(x, y) {
 // ===================== AUDIO =====================
 let AC = null, OUT = null, muted = false;
 // recorded sounds (CC0, Freesound; sources in docs/SOUND_CREDITS.md), cut and compressed into sfx/
-const SFX_FILES = ['engine', 'sea', 'telegraph', 'bell', 'click', 'bump', 'whistle', 'gun', 'gunFar', 'grape', 'splash', 'sink', 'boiler'];
+const SFX_FILES = ['engine', 'sea', 'telegraph', 'bell', 'click', 'bump', 'whistle', 'gun', 'gunFar', 'grape', 'splash', 'sink', 'boiler', 'wood', 'ram'];
 const SFX = {}, LOOPS = {};
 function audio() {
   if (AC) { if (AC.state !== 'running') { const pr = AC.resume(); pr && pr.catch && pr.catch(() => {}); } return; }
@@ -607,7 +607,7 @@ function hit(s) {
   chips(s.x, s.y, s.grape ? 2 : 9);
   if (crew) menOverboard(tg, crew);
   if (tg === E) E.flash = 0.15; else { S.shake = Math.max(S.shake, 0.6); vibrate([50, 30, 50]); }
-  if (!s.grape) play('bump', C.VOL.bump * (tg === S ? 1 : 0.6), rnd(0.6, 0.8)) || noise(0.3, 0.4, 500, 'lowpass');
+  if (!s.grape) play('wood', C.VOL.wood * (tg === S ? 1 : 0.7), rnd(0.9, 1.1)) || noise(0.3, 0.4, 500, 'lowpass');
   else noise(0.08, 0.15, 2500, 'highpass');
   resolve(v);
 }
@@ -715,7 +715,7 @@ function contact() {
   for (let i = 0; i < Math.max(1, Math.round(closing * C.RAM_SELF)); i++) addMinor(S, vs);
   const lost = Math.min(e.crew, Math.round(rnd(0, 1.6) * combo)); e.crew -= lost; if (lost) menOverboard(e, lost);
   S.v *= 0.25; e.v *= 0.3; e.flash = 0.25;
-  S.shake = 1.2; thud(); play('bump', C.VOL.bump, 0.5); vibrate([90, 40, 120]);
+  S.shake = 1.2; thud(); play('ram', C.VOL.ram, rnd(0.95, 1.05)); vibrate([90, 40, 120]);
   chips((S.x + e.x) / 2, (S.y + e.y) / 2, 18);
   const dmg = Math.round(e.flood);
   addLog(t('ram', dmg + '%'), true); floatTxt(e.x, e.y - 130, '▼ -' + dmg + '%', '#8fc8ff', 1.3);
@@ -1185,7 +1185,7 @@ function devScreen() {
 
 // ===================== MVP (docs/D_MVP.md): shipyard upgrades, more ports, pirate haven, first-minutes tutorial =====================
 const UP = {
-  MAX: 3, COST: [300, 700, 1500],
+  MAX: 3, COST: [300, 600, 1000],
   engine: 0.08,   // top speed +8% a level
   armor: 0.2,     // holes and module hits on us -20% a level
   guns: 0.12,     // reload -12% a level
