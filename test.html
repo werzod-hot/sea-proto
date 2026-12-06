@@ -21,9 +21,9 @@
 </head>
 <body>
 <h1>Игра D: вопросы к следующему тесту</h1>
-<p class="note">Игра: <a href="https://werzod-hot.github.io/sea-proto/" target="_blank">werzod-hot.github.io/sea-proto</a>. Отвечай по ходу игры, ответы сохраняются на этом телефоне, даже если закрыть страницу. Внизу кнопка «Скопировать ответы»: пришли мне скопированный текст. Кнопка DEV в порту (рядом с выбором языка) вызывает пирата месяца, меняет сезон и даёт деньги.</p>
+<p class="note">Игра: <a href="https://werzod-hot.github.io/sea-proto/" target="_blank">werzod-hot.github.io/sea-proto</a>. Отвечай по ходу игры, ответы сохраняются на этом телефоне, даже если закрыть страницу. Можно отвечать по частям: кнопка «Скопировать новые» берёт только то, что ещё не отправлял, и запоминает это. Для DEV-меню открывай игру по ссылке <a href="https://werzod-hot.github.io/sea-proto/?dev=1" target="_blank">sea-proto/?dev=1</a>: в порту кнопка DEV (пираты, сезон, деньги), в море ряд кнопок над центром (пират, пират месяца, убрать пирата, телепорт к порту, ремонт).</p>
 <div id="list"></div>
-<div id="out"><span id="cnt">Отвечено 0</span><button onclick="copyAll()">Скопировать ответы</button></div>
+<div id="out"><span id="cnt">Отвечено 0</span><button onclick="copyAll(true)">Скопировать новые</button><button onclick="copyAll(false)">Все ответы</button><button onclick="resetAll()">Очистить</button></div>
 <script>
 const Q = [
   ['Бой', [
@@ -95,12 +95,19 @@ function collect() {
 }
 function update() { const a = collect(); localStorage.setItem(KEY, JSON.stringify(a)); document.getElementById('cnt').textContent = 'Отвечено ' + Object.keys(a).filter(k => k[0] === 'q').length + ' из 29'; }
 document.addEventListener('input', update); document.addEventListener('change', update); update();
-function copyAll() {
-  const a = collect(), lines = [];
-  Q.forEach(([g, qs]) => qs.forEach(([n]) => { if (a['q' + n] || a['c' + n]) lines.push(n + (a['q' + n] || '-') + (a['c' + n] ? ': ' + a['c' + n] : '')); }));
+const SENT = 'seaD.testSent.v1';
+function copyAll(onlyNew) {
+  const a = collect(), sent = JSON.parse(localStorage.getItem(SENT) || '{}'), lines = [], mark = {};
+  Q.forEach(([g, qs]) => qs.forEach(([n]) => {
+    const sig = (a['q' + n] || '-') + '|' + (a['c' + n] || '');
+    if ((a['q' + n] || a['c' + n]) && !(onlyNew && sent[n] === sig)) { lines.push(n + (a['q' + n] || '-') + (a['c' + n] ? ': ' + a['c' + n] : '')); mark[n] = sig; }
+  }));
+  if (!lines.length) { alert('Нового нет'); return; }
   const t = 'Тест D: ' + lines.join(' / ');
-  if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => alert('Скопировано, пришли мне')).catch(() => prompt('Скопируй:', t)); else prompt('Скопируй:', t);
+  const done = () => { localStorage.setItem(SENT, JSON.stringify(Object.assign(sent, mark))); alert('Скопировано (' + lines.length + '), пришли мне'); };
+  if (navigator.clipboard) navigator.clipboard.writeText(t).then(done).catch(() => prompt('Скопируй:', t)); else prompt('Скопируй:', t);
 }
+function resetAll() { if (confirm('Стереть все ответы на этой странице?')) { localStorage.removeItem(KEY); localStorage.removeItem(SENT); location.reload(); } }
 </script>
 </body>
 </html>
