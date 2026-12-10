@@ -12,7 +12,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<script src="strings.js?v=54"></script>
+<script src="strings.js?v=55"></script>
 <script>
 // ===================== CONSTANTS (all tunable numbers) =====================
 const C = {
@@ -336,7 +336,7 @@ cv.addEventListener('pointerdown', e => {
   if (S.state === 'pause') { S.state = 'sail'; return; }
   if (S.state === 'wrecked') { tow(); return; }
   if (S.state === 'title') { startGame(); return; }
-  if (S.state === 'crew' || S.state === 'card' || S.state === 'dev' || S.state === 'yard') { const b = hitBtn(e.clientX, e.clientY); if (b) { click(); b.act(); } return; }
+  if (S.state === 'crew' || S.state === 'card' || S.state === 'dev' || S.state === 'yard' || S.state === 'board') { const b = hitBtn(e.clientX, e.clientY); if (b) { click(); b.act(); } return; }
   if (S.state === 'poster') { S.state = 'port'; return; }
   if (S.state === 'port') { portPress(e.clientX, e.clientY); return; }
   if (S.state === 'sail') {
@@ -965,7 +965,7 @@ const pick = (a, r = Math.random) => a[Math.floor(r() * a.length)];
 function seeded(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function hashStr(s) { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
 const QS = new URLSearchParams(location.search);
-function today() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function today() { return new Date().toISOString().slice(0, 10); }   // UTC: the server counts days and months the same way
 function monthKey() { return today().slice(0, 7); }
 function season() { if (QS.has('season')) return (+QS.get('season')) % 4; if (S && S.devSeason != null) return S.devSeason; return Math.floor((Date.now() - R_.EPOCH) / (7 * 864e5)) % 4; }
 function seasonFx() { return R_.SEASON[season()]; }
@@ -1122,6 +1122,7 @@ function dailyFinish(outcome) {
   const stars = outcome === 'lost' ? 0 : 1 + (got === d.qty ? 1 : 0) + (d.result === 'sunk' || d.result === 'boarded' ? 1 : 0);
   S.card = { day: d.day, ship: S.ship, good: d.good, qty: d.qty, got, from: d.from, to: d.to, time: Math.round(S.voyT * C.GAME_MIN_PER_SEC),
     pirate: outcome === 'lost' ? 'lost' : d.result || 'escaped', holes: S.holesIn, crewLost: S.crewLost, pay, stars };
+  if (stars && d.day === today()) { const score = runScore(S.card); if (!(myBest() >= score)) store('seaD.best', JSON.stringify({ day: d.day, score })); sendBest().catch(() => {}); }
   S.dailyDone = d.day; S.daily = null;
   if (outcome !== 'lost') S.state = 'card'; else S.cardPending = true;
   saveGame();
@@ -1147,8 +1148,9 @@ function cardScreen() {
   ctx.fillStyle = 'rgba(5,15,20,0.6)'; ctx.fillRect(0, 0, W, H); S.btns = [];
   const c = S.card, w = Math.min(W - 40, 520), h = Math.min(H - 70, w * 0.6), x = (W - w) / 2, y = 10;
   ctx.save(); ctx.translate(x, y); drawCard(ctx, w, h, c); ctx.restore();
-  btn(W / 2 - 150, y + h + 10, 140, 32, L.shareBtn, true, shareCard, false);
-  btn(W / 2 + 10, y + h + 10, 140, 32, L.closeBtn, true, () => { S.state = 'port'; return true; }, false);
+  btn(W / 2 - 220, y + h + 10, 140, 32, L.shareBtn, true, shareCard, false);
+  btn(W / 2 - 70, y + h + 10, 140, 32, '🏆 ' + t('boardBtn'), true, openBoard, false);
+  btn(W / 2 + 80, y + h + 10, 140, 32, L.closeBtn, true, () => { S.state = 'port'; return true; }, false);
 }
 function shareCard() {
   const c = S.card, cv2 = document.createElement('canvas'); cv2.width = 1080; cv2.height = 640; drawCard(cv2.getContext('2d'), 1080, 640, c);
@@ -1181,6 +1183,7 @@ function maybeBounty() {   // after spawnPirate(): sometimes the pirate is the w
 }
 function pirateBeaten(how) {   // 'sunk' or 'boarded'
   S.stats[how]++;
+  if (API.ON) api('/pirate/sunk', {}).catch(() => {});
   if (S.daily && !S.daily.result) S.daily.result = how;
   if (E && E.wanted) { S.money += R_.BOUNTY_REWARD; S.bountyDone = monthKey(); addLog(t('bountyWon', E.wanted, R_.BOUNTY_REWARD), true); floatTxt(E.x, E.y - 160, '+ƒ ' + R_.BOUNTY_REWARD, '#f2d27a', 2); }
 }
@@ -1199,6 +1202,63 @@ function portExtras(px, fy, room) {   // footer buttons in port: crew, daily run
   B.forEach(([l, ok, act], i) => btn(px + 16 + i * (bw + 6), fy, bw, 34, l, ok, act, false));
 }
 
+
+// ===================== ONLINE (server/D_sea): daily table and the month's pirate counter. The game plays without it =====================
+const API = { URL: 'https://sea-d-api.werzod-sea.workers.dev', ON: location.hostname === 'werzod-hot.github.io' || QS.has('api') };   // local copies stay off the live table unless ?api=1
+function stored(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function nick() { return stored('seaD.nick') || 'Captain'; }
+function deviceId() {   // anonymous random number, made once
+  let id = stored('seaD.device');
+  if (!id) { id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''); store('seaD.device', id); }
+  return id;
+}
+function api(path, body) {
+  return fetch(API.URL + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : undefined)
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+}
+function myBest() { try { const b = JSON.parse(stored('seaD.best')); return b && b.day === today() ? b.score : null; } catch (e) { return null; } }
+function runScore(c) { return c.stars * 10000 + Math.max(0, 5000 - c.time * 5 - c.crewLost * 100 - c.holes * 50); }   // stars first, then speed and losses
+function sendBest() { const score = myBest(); return API.ON && score !== null ? api('/daily', { device: deviceId(), nick: nick(), score }) : Promise.resolve(); }
+let BOARD = { state: 'load', top: [], rank: null, sunk: 0, back: 'port', ask: 0 };
+function boardLoad() {
+  const ask = ++BOARD.ask;
+  if (!API.ON) { BOARD.state = 'off'; return; }
+  BOARD.state = 'load';
+  sendBest().catch(() => {}).then(() => Promise.all([api('/daily?device=' + deviceId()), api('/pirate')]))
+    .then(([d, p]) => { if (ask === BOARD.ask) Object.assign(BOARD, { state: 'ok', top: d.top, rank: d.rank, sunk: p.sunk }); })
+    .catch(() => { if (ask === BOARD.ask) BOARD.state = 'off'; });
+}
+function openBoard() { BOARD.back = S.state === 'card' ? 'card' : 'port'; S.state = 'board'; S.press = null; boardLoad(); return true; }
+function setNick() {
+  const v = prompt(t('nickQ'), nick());
+  if (v && v.trim()) { store('seaD.nick', v.trim().slice(0, 20)); boardLoad(); }
+  return true;
+}
+function boardScreen() {
+  ctx.fillStyle = 'rgba(5,15,20,0.55)'; ctx.fillRect(0, 0, W, H); S.btns = [];
+  const pw = Math.min(W - 24, 600), ph = H - 16, px = (W - pw) / 2, py = 8;
+  ctx.fillStyle = '#efe4c6'; ctx.fillRect(px, py, pw, ph);
+  ctx.strokeStyle = '#a8843f'; ctx.lineWidth = 1; ctx.strokeRect(px + 5, py + 5, pw - 10, ph - 10);
+  const line = (s, x, y, size, color, style, align, max) => { ctx.textAlign = align || 'left'; ctx.fillStyle = color || '#33260f'; fitText(s, max || pw - 32, size, style || ''); ctx.fillText(s, x, y); };
+  line(t('boardTitle', today()), px + 16, py + 28, 17, '', 'bold ', 'left', pw - 120);
+  btn(px + pw - 86, py + 12, 72, 26, t('back'), true, () => { S.state = BOARD.back; return true; }, false);
+  btn(px + 16, py + 40, Math.min(240, pw * 0.5), 26, nick() + '  ✎', true, setNick, false);
+  if (BOARD.state !== 'ok') { line(t(BOARD.state === 'load' ? 'boardWait' : 'boardOff'), W / 2, py + ph / 2, 14, '#6b5a3a', 'italic ', 'center'); return; }
+  const mine = myBest();
+  if (BOARD.rank) line(t('boardRank', BOARD.rank), px + pw - 16, py + 58, 14, '#7a4e25', 'bold ', 'right', pw * 0.4);
+  const top = py + 74, foot = 52, rows = BOARD.top.length, per = Math.ceil(rows / 2) || 1, rh = Math.min(30, (ph - 74 - foot) / 5), cw = (pw - 40) / 2;
+  if (!rows) line(t('boardNone'), W / 2, top + 50, 14, '#6b5a3a', 'italic ', 'center');
+  let marked = false;
+  BOARD.top.forEach((r, i) => {   // two columns of five, so ten fit on a phone held sideways
+    const col = i < 5 ? 0 : 1, x = px + 16 + col * (cw + 8), y = top + (i % 5) * rh, me = !marked && r.score === mine && r.nick === nick();
+    if (me) { marked = true; ctx.fillStyle = 'rgba(201,162,78,0.45)'; ctx.fillRect(x - 4, y, cw + 8, rh - 2); }
+    line((i + 1) + '. ' + r.nick, x, y + rh / 2 + 4, 13, '', me ? 'bold ' : '', 'left', cw - 62);
+    line(String(r.score), x + cw, y + rh / 2 + 4, 13, '', 'bold ', 'right', 56);
+  });
+  line(t('boardPirates', BOARD.sunk), W / 2, py + ph - 36, 13, '#33260f', 'bold ', 'center');
+  line(t('boardNote'), W / 2, py + ph - 16, 11, '#6b5a3a', 'italic ', 'center');
+}
 
 // ---- developer menu: hidden from players, open the game with ?dev=1 to show it
 const DEV_MENU = /[?&]dev=1/.test(location.search);
@@ -1638,6 +1698,7 @@ function overlay() {
   if (S.state === 'yard') { yardScreen(); return; }
   if (S.state === 'dev') { portScreen(); devScreen(); return; }
   if (S.state === 'card') { cardScreen(); return; }
+  if (S.state === 'board') { boardScreen(); return; }
   if (S.state === 'poster') { portScreen(); posterScreen(); return; }
   ctx.fillStyle = 'rgba(5,15,20,0.4)'; ctx.fillRect(0, 0, W, H);
   S.btns = [];
@@ -1695,10 +1756,11 @@ function portScreen() {
   ctx.textAlign = 'right'; ctx.font = 'italic 12px Georgia, serif'; ctx.fillStyle = '#6b5a3a';
   ctx.fillText(t('voyage', clock(), S.voyages + 1), px + pw - 16, py + 26);
   ctx.textAlign = 'left'; ctx.font = '13px Georgia, serif'; ctx.fillStyle = '#33260f';
-  const stl = t('status', Math.floor(S.money), holdUsed() + '/' + holdCap(), Math.floor(S.coal) + '/' + C.COAL_START, Math.round(S.hull)); fitText(stl, pw - 150, 13, ''); ctx.fillText(stl, px + 16, py + 47);
+  const stl = t('status', Math.floor(S.money), holdUsed() + '/' + holdCap(), Math.floor(S.coal) + '/' + C.COAL_START, Math.round(S.hull)); fitText(stl, pw - (DEV_MENU ? 200 : 150), 13, ''); ctx.fillText(stl, px + 16, py + 47);
   btn(px + pw - 72, py + 33, 56, 22, '🌐 ' + langCode.toUpperCase(), true, openLang, false);
   btn(px + pw - 102, py + 33, 26, 22, '?', true, showHelp, false);
-  if (DEV_MENU) btn(px + pw - 152, py + 33, 44, 22, 'DEV', true, () => { S.state = 'dev'; return true; }, false);
+  btn(px + pw - 132, py + 33, 26, 22, '🏆', true, openBoard, false);
+  if (DEV_MENU) btn(px + pw - 182, py + 33, 44, 22, 'DEV', true, () => { S.state = 'dev'; return true; }, false);
   const rows = GOODS.length + 1 + (m.repair ? 1 : 0), top = py + 72, foot = 50;
   const rh = Math.min(40, (py + ph - foot - top) / rows), bw = 58, bh = Math.min(30, rh - 6);
   const cx = { name: px + 16, buy: px + pw * 0.30, sell: px + pw * 0.40, seen: px + pw * 0.51, hold: px + pw * 0.60 };
