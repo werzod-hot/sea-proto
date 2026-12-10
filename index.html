@@ -12,7 +12,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<script src="strings.js?v=55"></script>
+<script src="strings.js?v=56"></script>
 <script>
 // ===================== CONSTANTS (all tunable numbers) =====================
 const C = {
@@ -1257,7 +1257,8 @@ function boardScreen() {
     line(String(r.score), x + cw, y + rh / 2 + 4, 13, '', 'bold ', 'right', 56);
   });
   line(t('boardPirates', BOARD.sunk), W / 2, py + ph - 36, 13, '#33260f', 'bold ', 'center');
-  line(t('boardNote'), W / 2, py + ph - 16, 11, '#6b5a3a', 'italic ', 'center');
+  line(t('boardNote'), W / 2, py + ph - 16, 11, '#6b5a3a', 'italic ', 'center', pw - 200);
+  btn(px + pw - 90, py + ph - 31, 76, 22, t('boardPrivacy'), true, () => { window.open('privacy.html', '_blank'); return true; }, false);
 }
 
 // ---- developer menu: hidden from players, open the game with ?dev=1 to show it
