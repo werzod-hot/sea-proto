@@ -1219,7 +1219,7 @@ function api(path, body) {
 }
 function myBest() { try { const b = JSON.parse(stored('seaD.best')); return b && b.day === today() ? b.score : null; } catch (e) { return null; } }
 function runScore(c) { return c.stars * 10000 + Math.max(0, 5000 - c.time * 5 - c.crewLost * 100 - c.holes * 50); }   // stars first, then speed and losses
-function sendBest() { const score = myBest(); return API.ON && score !== null ? api('/daily', { device: deviceId(), nick: nick(), score }) : Promise.resolve(); }
+function sendBest() { const score = myBest(); return API.ON && score !== null ? api('/daily', { device: deviceId(), nick: nick(), score }).then(r => { if (r.nick) store('seaD.nick', r.nick); }) : Promise.resolve(); }   // the server may refuse a rude name
 let BOARD = { state: 'load', top: [], rank: null, sunk: 0, back: 'port', ask: 0 };
 function boardLoad() {
   const ask = ++BOARD.ask;
