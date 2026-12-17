@@ -332,6 +332,7 @@ cv.addEventListener('pointerdown', e => {
   const [spx, spy] = speakerXY();
   if (Math.hypot(e.clientX - spx, e.clientY - spy) < 22) { setMuted(!muted); return; }
   if (H > W) return;
+  if (devGlobalHit(e.clientX, e.clientY)) { click(); openDev(); return; }
   if (S.state === 'lang' || S.state === 'title') { const b = hitBtn(e.clientX, e.clientY); if (b) { click(); b.act(); return; } if (S.state === 'lang') return; }
   if (S.state === 'pause') { S.state = 'sail'; return; }
   if (S.state === 'wrecked') { tow(); return; }
@@ -1263,17 +1264,30 @@ function boardScreen() {
 
 // ---- developer menu: hidden from players, open the game with ?dev=1 to show it
 const DEV_MENU = /[?&]dev=1/.test(location.search);
+// the DEV button is on every screen (only with ?dev=1) and the menu returns to the screen it was opened from
+function devBack() { return S.devBack || 'port'; }
+function devRect() { return { x: W - 242, y: 1, w: 44, h: 17 }; }   // top right, left of the ? button: free at sea and in port
+function devGlobalHit(x, y) { if (!DEV_MENU || S.state === 'dev' || H > W) return false; const r = devRect(); return x >= r.x - 6 && x <= r.x + r.w + 4 && y >= 0 && y <= r.y + r.h + 8; }
+function devGlobalBtn() {
+  if (!DEV_MENU || S.state === 'dev' || H > W) return;
+  const r = devRect(); ctx.save(); ctx.globalAlpha = 0.9;
+  ctx.fillStyle = '#7a4e25'; rrect(r.x, r.y, r.w, r.h, 5); ctx.fill(); ctx.strokeStyle = '#c9a24e'; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.fillStyle = '#f6ead0'; ctx.font = 'bold 11px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('DEV', r.x + r.w / 2, r.y + 12.5); ctx.restore();
+}
+function openDev() { S.devBack = S.state; S.state = 'dev'; ptrs.clear(); S.press = null; }
 function devScreen() {
-  ctx.fillStyle = 'rgba(5,15,20,0.6)'; ctx.fillRect(0, 0, W, H); S.btns = [];
-  const w = Math.min(320, W - 40), x = (W - w) / 2; let y = 20;
-  const row = (label, act) => { btn(x, y, w, 30, label, true, act, false); y += 36; };
-  ctx.fillStyle = '#f2d27a'; ctx.font = 'bold 14px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('DEV (уберём к релизу)', W / 2, y + 4); y += 16;
-  row('☠ Пират месяца в следующем рейсе', () => { S.unlocked = true; S.bountyDone = ''; S.forceBounty = true; saveGame(); S.state = 'port'; return true; });
-  row('Рейс дня ещё раз', () => { S.dailyDone = ''; saveGame(); S.state = 'port'; return true; });
-  row('Сезон: ' + (L.seasons ? L.seasons[season()] : season()) + ' → следующий', () => { S.devSeason = (season() + 1) % 4; enterPort(S.port, true); S.state = 'dev'; return true; });
+  ctx.fillStyle = 'rgba(5,15,20,0.6)'; ctx.fillRect(0, 0, W, H);
+  const inPort = devBack() === 'port';
+  const w = Math.min(320, W - 40), x = (W - w) / 2; let y = inPort ? 20 : 30;
+  const back = () => { S.state = devBack(); S.devBack = null; };
+  const row = (label, act) => { btn(x, y, w, 28, label, true, act, false); y += 33; };
+  ctx.fillStyle = '#f2d27a'; ctx.font = 'bold 14px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('DEV (уберём к релизу)', W / 2, y + 2); y += 12;
+  row('☠ Пират месяца в следующем рейсе', () => { S.unlocked = true; S.bountyDone = ''; S.forceBounty = true; saveGame(); back(); return true; });
+  if (inPort) row('Рейс дня ещё раз', () => { S.dailyDone = ''; saveGame(); back(); return true; });
+  if (inPort) row('Сезон: ' + (L.seasons ? L.seasons[season()] : season()) + ' → следующий', () => { S.devSeason = (season() + 1) % 4; enterPort(S.port, true); S.state = 'dev'; return true; });
   row('Пираты: ' + ({ normal: 'через рейс', always: 'каждый рейс', off: 'выключены' })[PIRATES] + ' (нажми, чтобы сменить)', () => { PIRATES = PIRATES === 'normal' ? 'always' : PIRATES === 'always' ? 'off' : 'normal'; localStorage.setItem('seaD.dev.pirates', PIRATES); return true; });
   row('+ƒ 1000', () => { S.money += 1000; saveGame(); return true; });
-  row('Закрыть', () => { S.state = 'port'; return true; });
+  row('Закрыть', () => { back(); return true; });
 }
 
 // ===================== MVP (docs/D_MVP.md): shipyard upgrades, more ports, pirate haven, first-minutes tutorial =====================
@@ -1420,6 +1434,7 @@ function draw() {
   destArrow(); fxText(sx, sy); slowVignette();
   gauges(); purse(); speaker(); drumCtl(); ctx.save(); ctx.globalAlpha = C.CTRL_ALPHA; wheelCtl(); ctx.restore(); ctx.globalAlpha = 1; stunHud(); logBook(); combatHud(); fleeHud(); seaLangBtn(); pauseBtn(); helpBtn(); devSea();
   if (S.state !== 'sail') overlay();
+  devGlobalBtn();
   tutBanner();
   if (H > W) rotateHint();
 }
@@ -1697,7 +1712,7 @@ function overlay() {
   if (S.state === 'port') { portScreen(); return; }
   if (S.state === 'crew') { crewScreen(); return; }
   if (S.state === 'yard') { yardScreen(); return; }
-  if (S.state === 'dev') { portScreen(); devScreen(); return; }
+  if (S.state === 'dev') { if (devBack() === 'port') portScreen(); else { ctx.fillStyle = 'rgba(5,15,20,0.5)'; ctx.fillRect(0, 0, W, H); S.btns = []; } devScreen(); return; }
   if (S.state === 'card') { cardScreen(); return; }
   if (S.state === 'board') { boardScreen(); return; }
   if (S.state === 'poster') { portScreen(); posterScreen(); return; }
@@ -1757,11 +1772,10 @@ function portScreen() {
   ctx.textAlign = 'right'; ctx.font = 'italic 12px Georgia, serif'; ctx.fillStyle = '#6b5a3a';
   ctx.fillText(t('voyage', clock(), S.voyages + 1), px + pw - 16, py + 26);
   ctx.textAlign = 'left'; ctx.font = '13px Georgia, serif'; ctx.fillStyle = '#33260f';
-  const stl = t('status', Math.floor(S.money), holdUsed() + '/' + holdCap(), Math.floor(S.coal) + '/' + C.COAL_START, Math.round(S.hull)); fitText(stl, pw - (DEV_MENU ? 200 : 150), 13, ''); ctx.fillText(stl, px + 16, py + 47);
+  const stl = t('status', Math.floor(S.money), holdUsed() + '/' + holdCap(), Math.floor(S.coal) + '/' + C.COAL_START, Math.round(S.hull)); fitText(stl, pw - 150, 13, ''); ctx.fillText(stl, px + 16, py + 47);
   btn(px + pw - 72, py + 33, 56, 22, '🌐 ' + langCode.toUpperCase(), true, openLang, false);
   btn(px + pw - 102, py + 33, 26, 22, '?', true, showHelp, false);
   btn(px + pw - 132, py + 33, 26, 22, '🏆', true, openBoard, false);
-  if (DEV_MENU) btn(px + pw - 182, py + 33, 44, 22, 'DEV', true, () => { S.state = 'dev'; return true; }, false);
   const rows = GOODS.length + 1 + (m.repair ? 1 : 0), top = py + 72, foot = 50;
   const rh = Math.min(40, (py + ph - foot - top) / rows), bw = 58, bh = Math.min(30, rh - 6);
   const cx = { name: px + 16, buy: px + pw * 0.30, sell: px + pw * 0.40, seen: px + pw * 0.51, hold: px + pw * 0.60 };
