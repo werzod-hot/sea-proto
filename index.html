@@ -924,14 +924,12 @@ function stunHud() {
 function pauseGame() { if (S.state !== 'sail') return false; S.state = 'pause'; ptrs.clear(); S.press = null; return true; }
 function showHelp() { S.tut = S.state === 'port' ? 0 : 1; S.tutT = 0; return true; }   // onboarding on request
 function helpBtn() { if (S.state === 'sail') btn(W - 190, 9, 26, 26, '?', true, showHelp, false); }
-function devSea() {   // DEV only: spawn entities and skip the voyage
-  if (!DEV_MENU || S.state !== 'sail') return;
-  const B = [['☠+', () => { E = null; S.forceBounty = false; S.pirateMet = true; spawnPirate(); return true; }],
-    ['☠★', () => { E = null; S.unlocked = true; S.bountyDone = ''; S.forceBounty = true; S.pirateMet = true; spawnPirate(); return true; }],
-    ['☠×', () => { E = null; return true; }],
-    ['→', () => { const b = bearing(S.x, S.y, dest.px, dest.py); for (const k of [2.2, 1.6, 2.8]) { const x = dest.px - Math.sin(rad(b)) * k * K, y = dest.py + Math.cos(rad(b)) * k * K; if (openWater(x, y, 150)) { S.x = x; S.y = y; break; } } return true; }],
-    ['♻', () => { S.coal = C.COAL_START; S.hull = C.HULL_START; fixShip(S); return true; }]];
-  B.forEach(([l, a], i) => btn(W / 2 - 122 + i * 50, 90, 44, 26, l, true, a, false));
+function devSeaRows() {   // DEV only, in the DEV menu at sea: spawn entities and skip the voyage
+  return [['☠ Пират прямо сейчас', () => { E = null; S.forceBounty = false; S.pirateMet = true; spawnPirate(); S.state = 'sail'; S.devBack = null; return true; }],
+    ['☠★ Пират месяца прямо сейчас', () => { E = null; S.unlocked = true; S.bountyDone = ''; S.forceBounty = true; S.pirateMet = true; spawnPirate(); S.state = 'sail'; S.devBack = null; return true; }],
+    ['☠× Убрать врага', () => { E = null; return true; }],
+    ['→ Подвинуть к порту назначения', () => { const b = bearing(S.x, S.y, dest.px, dest.py); for (const k of [2.2, 1.6, 2.8]) { const x = dest.px - Math.sin(rad(b)) * k * K, y = dest.py + Math.cos(rad(b)) * k * K; if (openWater(x, y, 150)) { S.x = x; S.y = y; break; } } S.state = 'sail'; S.devBack = null; return true; }],
+    ['♻ Починить и заправить', () => { S.coal = C.COAL_START; S.hull = C.HULL_START; fixShip(S); return true; }]];
 }
 function pauseBtn() { if (S.state === 'sail') btn(W - 156, 9, 48, 26, '❚❚', true, pauseGame, false); }
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
@@ -1277,22 +1275,26 @@ function devGlobalBtn() {
 function openDev() { S.devBack = S.state; S.state = 'dev'; ptrs.clear(); S.press = null; }
 function devScreen() {
   ctx.fillStyle = 'rgba(5,15,20,0.6)'; ctx.fillRect(0, 0, W, H);
-  const inPort = devBack() === 'port';
-  const w = Math.min(320, W - 40), x = (W - w) / 2; let y = inPort ? 20 : 16;
+  const inPort = devBack() === 'port', atSea = devBack() === 'sail' && W >= 560;
+  const cw = atSea ? Math.min(300, (W - 40) / 2) : Math.min(320, W - 40), xs = atSea ? [W / 2 - cw - 6, W / 2 + 6] : [(W - cw) / 2], top = 30;
   const back = () => { S.state = devBack(); S.devBack = null; };
-  const row = (label, act) => { btn(x, y, w, 28, label, true, act, false); y += 33; };
-  ctx.fillStyle = '#f2d27a'; ctx.font = 'bold 14px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('DEV (уберём к релизу)', W / 2, y + 2); y += 12;
-  row('☠ Пират месяца в следующем рейсе', () => { S.unlocked = true; S.bountyDone = ''; S.forceBounty = true; saveGame(); back(); return true; });
-  row('Рейс дня ещё раз', () => { S.dailyDone = ''; saveGame(); back(); return true; });
-  row('Сезон: ' + (L.seasons ? L.seasons[season()] : season()) + ' → следующий' + (inPort ? '' : ' (цены в следующем порту)'), () => {
-    S.devSeason = (season() + 1) % 4;
-    if (inPort) { enterPort(S.port, true); S.state = 'dev'; }   // re-moor so the quay prices follow the new season
-    else addLog(L.seasonNews[season()], true);                 // at sea: prices change on the next mooring
-    return true; });
-  if (!inPort && devBack() === 'sail') row('♻ Починить и заправить', () => { S.coal = C.COAL_START; S.hull = C.HULL_START; fixShip(S); return true; });
-  row('Пираты: ' + ({ normal: 'через рейс', always: 'каждый рейс', off: 'выключены' })[PIRATES] + ' (нажми, чтобы сменить)', () => { PIRATES = PIRATES === 'normal' ? 'always' : PIRATES === 'always' ? 'off' : 'normal'; localStorage.setItem('seaD.dev.pirates', PIRATES); return true; });
-  row('+ƒ 1000', () => { S.money += 1000; saveGame(); return true; });
-  row('Закрыть', () => { back(); return true; });
+  const ys = [top, top];
+  const row = (col, label, act) => { btn(xs[col], ys[col], cw, 26, label, true, act, false); ys[col] += 31; };
+  ctx.fillStyle = '#f2d27a'; ctx.font = 'bold 14px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('DEV (уберём к релизу)', W / 2, 20);
+  const left = [
+    ['☠ Пират месяца в следующем рейсе', () => { S.unlocked = true; S.bountyDone = ''; S.forceBounty = true; saveGame(); back(); return true; }],
+    ['Рейс дня ещё раз', () => { S.dailyDone = ''; saveGame(); back(); return true; }],
+    ['Сезон: ' + (L.seasons ? L.seasons[season()] : season()) + ' → следующий' + (inPort ? '' : ' (цены в следующем порту)'), () => {
+      S.devSeason = (season() + 1) % 4;
+      if (inPort) { enterPort(S.port, true); S.state = 'dev'; }   // re-moor so the quay prices follow the new season
+      else addLog(L.seasonNews[season()], true);                 // elsewhere: prices change on the next mooring
+      return true; }],
+    ['Пираты: ' + ({ normal: 'через рейс', always: 'каждый рейс', off: 'выключены' })[PIRATES] + ' (нажми, чтобы сменить)', () => { PIRATES = PIRATES === 'normal' ? 'always' : PIRATES === 'always' ? 'off' : 'normal'; localStorage.setItem('seaD.dev.pirates', PIRATES); return true; }],
+    ['+ƒ 1000', () => { S.money += 1000; saveGame(); return true; }]];
+  left.forEach(([l, a]) => row(0, l, a));
+  if (devBack() === 'sail') devSeaRows().forEach(([l, a]) => row(atSea ? 1 : 0, l, a));
+  const cy = Math.max(ys[0], ys[1]);
+  btn(xs[0], cy, atSea ? cw * 2 + 12 : cw, 26, 'Закрыть', true, () => { back(); return true; }, false);
 }
 
 // ===================== MVP (docs/D_MVP.md): shipyard upgrades, more ports, pirate haven, first-minutes tutorial =====================
@@ -1437,7 +1439,7 @@ function draw() {
   S.smoke.forEach(s => { const a = 0.45 * (1 - s.a / 3.2) * (0.5 + s.dark * 0.4); ctx.fillStyle = 'rgba(40,40,40,' + a + ')'; ctx.beginPath(); ctx.arc(s.x, s.y, s.r / C.ZOOM * 0.6, 0, 7); ctx.fill(); });
   ctx.restore();
   destArrow(); fxText(sx, sy); slowVignette();
-  gauges(); purse(); speaker(); drumCtl(); ctx.save(); ctx.globalAlpha = C.CTRL_ALPHA; wheelCtl(); ctx.restore(); ctx.globalAlpha = 1; stunHud(); logBook(); combatHud(); fleeHud(); seaLangBtn(); pauseBtn(); helpBtn(); devSea();
+  gauges(); purse(); speaker(); drumCtl(); ctx.save(); ctx.globalAlpha = C.CTRL_ALPHA; wheelCtl(); ctx.restore(); ctx.globalAlpha = 1; stunHud(); logBook(); combatHud(); fleeHud(); seaLangBtn(); pauseBtn(); helpBtn();
   if (S.state !== 'sail') overlay();
   devGlobalBtn();
   tutBanner();
