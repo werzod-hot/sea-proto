@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Корабли: 3 стиля</title>
+<style>
+body { margin: 0; padding: 12px; background: #0f3141; color: #f6ead0; font: 15px/1.4 Georgia, serif; }
+h1 { font-size: 19px; margin: 4px 0 4px; }
+p { margin: 4px 0 12px; color: #cdbf9b; font-size: 13px; }
+.cols { display: flex; flex-wrap: wrap; gap: 12px; }
+.c { background: #17404f; border-radius: 10px; padding: 10px; flex: 1 1 320px; max-width: 480px; }
+.c h2 { font-size: 16px; margin: 0 0 2px; }
+.c small { display: block; color: #cdbf9b; margin-bottom: 6px; }
+canvas { display: block; width: 100%; height: auto; border-radius: 6px; margin-bottom: 8px; background: #000; }
+</style>
+</head>
+<body>
+<h1>Корабли для игры D: три стиля</h1>
+<p>Слева в каждой колонке наш пароход (чёрный, с гребными колёсами и трубой), справа пират (бригантина). Внизу они же в размере игры, плывут и качаются. Нарисовано кодом, это образцы стиля, а не окончательная графика.</p>
+<div class="cols" id="cols"></div>
+<script>
+const STYLES = [
+  ['eng', '1. Гравюра', 'Бумага, чернила, штриховка, акварельные пятна. Похоже на морскую карту XIX века.'],
+  ['paint', '2. Тёмная живопись', 'Объём, свет с кромки, мягкие тени, плотные цвета. Похоже на мобильную стратегию.'],
+  ['pix', '3. Пиксель-арт', 'Те же формы, но крупные пиксели и малая палитра.']
+];
+const cols = document.getElementById('cols');
+const cv = {};
+STYLES.forEach(([id, name, note]) => {
+  const d = document.createElement('div'); d.className = 'c';
+  d.innerHTML = '<h2>' + name + '</h2><small>' + note + '</small><canvas width="560" height="420"></canvas><canvas width="560" height="200"></canvas>';
+  cols.appendChild(d);
+  const [a, b] = d.querySelectorAll('canvas'); cv[id] = { big: a, strip: b };
+});
+
+const KIND = {
+  steam: { hw: 8, bow: -24, stern: 20, hull: ['#232327', '#4b4b53'], deck: '#8b6a40' },
+  pirate: { hw: 6, bow: -28, stern: 22, hull: ['#241a12', '#4a3626'], deck: '#7a5b38' }
+};
+
+function hullPath(g, K, inset) {
+  const hw = K.hw - inset, bow = K.bow + inset * 1.5, st = K.stern - inset;
+  g.beginPath(); g.moveTo(0, bow); g.quadraticCurveTo(hw * 1.1, bow + 12, hw, st - 6);
+  g.lineTo(hw * 0.75, st); g.lineTo(-hw * 0.75, st); g.lineTo(-hw, st - 6);
+  g.quadraticCurveTo(-hw * 1.1, bow + 12, 0, bow); g.closePath();
+}
+function ink(g, w) { g.strokeStyle = '#2b2113'; g.lineWidth = w; g.lineJoin = 'round'; g.stroke(); }
+
+function drawShip(g, st, kind, t) {
+  const K = KIND[kind], eng = st === 'eng';
+  // hull
+  hullPath(g, K, 0);
+  if (eng) { g.fillStyle = '#eadfbf'; g.fill(); g.save(); g.clip(); g.strokeStyle = '#2b2113'; g.lineWidth = 0.3;
+    for (let x = -16; x < 16; x += 0.9) { const dense = Math.abs(x) > K.hw * 0.55; if (!dense && Math.round(x * 10) % 3) continue; g.beginPath(); g.moveTo(x, -34); g.lineTo(x + 5, 30); g.stroke(); }
+    g.restore(); hullPath(g, K, 0); ink(g, 0.9); }
+  else { const gr = g.createLinearGradient(-K.hw, 0, K.hw, 0); gr.addColorStop(0, K.hull[0]); gr.addColorStop(0.4, K.hull[1]); gr.addColorStop(0.75, K.hull[0]); gr.addColorStop(1, '#0c0c0f');
+    g.fillStyle = gr; g.fill(); g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 0.8; g.stroke();
+    g.save(); hullPath(g, K, 0); g.clip(); g.strokeStyle = 'rgba(255,220,160,0.35)'; g.lineWidth = 1; g.beginPath(); g.moveTo(-K.hw - 1, K.bow + 14); g.quadraticCurveTo(-K.hw * 0.7, K.bow + 4, 0, K.bow + 0.5); g.stroke(); g.restore(); }
+  // deck planks
+  hullPath(g, K, 1.8); g.fillStyle = eng ? '#d8c79c' : K.deck; g.fill();
+  g.save(); g.clip(); g.strokeStyle = eng ? 'rgba(43,33,19,0.55)' : 'rgba(40,26,12,0.55)'; g.lineWidth = 0.3;
+  for (let y = -30; y < 26; y += 1.5) { g.beginPath(); g.moveTo(-12, y); g.lineTo(12, y); g.stroke(); }
+  g.restore(); hullPath(g, K, 1.8); ink(g, 0.35);
+  if (kind === 'steam') {
+    // paddle boxes
+    [-1, 1].forEach(s => { g.save(); g.scale(s, 1); g.beginPath(); g.rect(K.hw - 1.2, -7, 5.2, 12); g.fillStyle = eng ? '#d8c79c' : '#6b4527'; g.fill(); ink(g, eng ? 0.6 : 0.5);
+      g.strokeStyle = eng ? 'rgba(43,33,19,0.8)' : 'rgba(255,200,140,0.35)'; g.lineWidth = 0.3; for (let y = -6; y < 5; y += 1.3) { g.beginPath(); g.moveTo(K.hw - 1.2, y); g.lineTo(K.hw + 4, y); g.stroke(); } g.restore(); });
+    // cargo barrels and hatch
+    g.fillStyle = eng ? '#d8c79c' : '#5a3b22'; g.fillRect(-3.6, 7, 7.2, 5); ink(g, 0.3); g.strokeRect(-3.6, 7, 7.2, 5);
+    [[-2, 9.5], [1.2, 9], [-0.5, 11.2]].forEach(([x, y]) => { g.beginPath(); g.arc(x, y, 1.5, 0, 7); g.fillStyle = eng ? '#eadfbf' : '#7b5230'; g.fill(); ink(g, 0.35); });
+    // wheelhouse
+    g.fillStyle = eng ? '#eadfbf' : '#8f8a7c'; g.fillRect(-2.6, 13.4, 5.2, 4); ink(g, 0.35); g.strokeRect(-2.6, 13.4, 5.2, 4);
+    // fore mast and yard
+    g.beginPath(); g.moveTo(-5.5, -14); g.lineTo(5.5, -14); g.strokeStyle = eng ? '#2b2113' : '#c9b78f'; g.lineWidth = 0.7; g.stroke(); g.beginPath(); g.arc(0, -14, 1, 0, 7); g.fillStyle = eng ? '#2b2113' : '#6e5638'; g.fill();
+    // funnel seen from above
+    const rg = g.createRadialGradient(-0.8, -2.8, 0.5, 0, -2, 3.8); rg.addColorStop(0, eng ? '#eadfbf' : '#6a6a70'); rg.addColorStop(1, eng ? '#d4c398' : '#17171b');
+    g.beginPath(); g.arc(0, -2, 3.6, 0, 7); g.fillStyle = rg; g.fill(); ink(g, eng ? 0.7 : 0.5);
+    g.beginPath(); g.arc(0, -2, 2.6, 0, 7); g.strokeStyle = eng ? '#b8432e' : '#a33a2a'; g.lineWidth = 0.8; g.stroke();
+    g.beginPath(); g.arc(0, -2, 1.5, 0, 7); g.fillStyle = '#0d0d0d'; g.fill();
+  } else {
+    // gun ports
+    g.fillStyle = eng ? '#b8432e' : '#c0643a';
+    for (let y = -10; y <= 14; y += 4.5) { g.fillRect(-K.hw + 0.2, y, 1, 1.4); g.fillRect(K.hw - 1.2, y, 1, 1.4); }
+    // bowsprit
+    g.beginPath(); g.moveTo(0, K.bow + 2); g.lineTo(0, K.bow - 8); g.strokeStyle = eng ? '#2b2113' : '#6e5638'; g.lineWidth = 1; g.stroke();
+    // two masts with sails seen from above, patched
+    [-9, 6].forEach((m, i) => {
+      const sw = i ? 12 : 14, bil = 2.6 + Math.sin(t * 1.6 + i) * 0.4;
+      g.beginPath(); g.moveTo(-sw, m + 1.4); g.quadraticCurveTo(0, m - bil * 2, sw, m + 1.4); g.lineTo(sw, m + 3.6); g.quadraticCurveTo(0, m - bil * 0.2, -sw, m + 3.6); g.closePath();
+      g.fillStyle = eng ? '#eadfbf' : '#4d4033'; g.fill();
+      g.save(); g.clip();
+      if (eng) { g.strokeStyle = '#2b2113'; g.lineWidth = 0.3; for (let x = -sw; x < sw; x += 1) { g.beginPath(); g.moveTo(x, m - 5); g.lineTo(x + 1.5, m + 6); g.stroke(); } }
+      else { g.fillStyle = '#9a6430'; g.fillRect(-sw * 0.5, m - 4, sw * 0.4, 9); g.fillStyle = '#2f261d'; g.fillRect(sw * 0.2, m - 4, sw * 0.35, 9); }
+      g.restore();
+      g.beginPath(); g.moveTo(-sw, m + 1.4); g.quadraticCurveTo(0, m - bil * 2, sw, m + 1.4); g.lineTo(sw, m + 3.6); g.quadraticCurveTo(0, m - bil * 0.2, -sw, m + 3.6); g.closePath(); ink(g, eng ? 0.7 : 0.45);
+      g.beginPath(); g.arc(0, m + 2, 1.1, 0, 7); g.fillStyle = eng ? '#2b2113' : '#2a1b0e'; g.fill();
+    });
+    // plain black pennant at the stern (no national flag)
+    g.beginPath(); g.moveTo(0, K.stern - 1); g.lineTo(2.6 + Math.sin(t * 5) * 0.6, K.stern + 3); g.lineTo(0, K.stern + 5); g.closePath(); g.fillStyle = '#111'; g.fill();
+  }
+}
+
+function sea(g, st, w, h, t) {
+  if (st === 'eng') {
+    g.fillStyle = '#efe3c0'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(61,143,147,0.75)'; g.lineWidth = 1.1;
+    for (let y = 8; y < h; y += 16) for (let x = ((y / 16) % 2) * 15; x < w; x += 30) { const o = Math.sin(t * 1.3 + x * 0.1 + y) * 1.5; g.beginPath(); g.moveTo(x, y + o); g.quadraticCurveTo(x + 8, y - 4 + o, x + 16, y + o); g.stroke(); }
+  } else if (st === 'pix') {
+    g.fillStyle = '#1f5a6e'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#2f7488'; g.lineWidth = 1.6;
+    for (let y = 8; y < h; y += 16) for (let x = ((y / 16) % 2) * 15; x < w; x += 30) { const o = Math.round(Math.sin(t * 1.3 + x * 0.1 + y) * 1.5); g.beginPath(); g.moveTo(x, y + o); g.lineTo(x + 8, y - 3 + o); g.lineTo(x + 16, y + o); g.stroke(); }
+  } else {
+    const gr = g.createRadialGradient(w / 2, h / 2, 20, w / 2, h / 2, Math.max(w, h) * 0.7); gr.addColorStop(0, '#2a6a80'); gr.addColorStop(1, '#0c2a38');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(255,255,255,0.1)'; g.lineWidth = 1.2;
+    for (let y = 8; y < h; y += 16) for (let x = ((y / 16) % 2) * 15; x < w; x += 30) { const o = Math.sin(t * 1.3 + x * 0.1 + y) * 1.5; g.beginPath(); g.moveTo(x, y + o); g.quadraticCurveTo(x + 8, y - 4 + o, x + 16, y + o); g.stroke(); }
+  }
+}
+
+function place(g, st, kind, x, y, hdg, k, t) {
+  const eng = st === 'eng', K = KIND[kind];
+  g.save(); g.translate(x, y); g.rotate(hdg);
+  // wake: foam behind the stern and a bow wave
+  for (let i = 0; i < 9; i++) { const a = 1 - i / 9; g.beginPath(); g.ellipse((Math.sin(t * 2 + i) * 0.8) * k, (K.stern + 3 + i * 4.2) * k, (3 + i * 0.9) * k, 2.4 * k, 0, 0, 7); g.fillStyle = eng ? 'rgba(255,255,255,' + 0.5 * a + ')' : 'rgba(235,248,250,' + 0.38 * a + ')'; g.fill(); if (eng) { g.strokeStyle = 'rgba(43,33,19,' + 0.35 * a + ')'; g.lineWidth = 0.7; g.stroke(); } }
+  g.beginPath(); g.ellipse(0, (K.bow + 2) * k, 5.5 * k, 2.2 * k, 0, 0, 7); g.fillStyle = 'rgba(245,252,252,0.4)'; g.fill();
+  const roll = 1 - 0.05 * Math.abs(Math.sin(t * 1.8 + (kind === 'pirate' ? 1 : 0)));
+  g.scale(k * roll, k);
+  g.save(); g.translate(2.5, 3.5); g.fillStyle = 'rgba(0,0,0,' + (eng ? 0.18 : 0.3) + ')'; hullPath(g, K, 0); g.fill(); g.restore();
+  drawShip(g, st, kind, t);
+  g.restore();
+  if (kind === 'steam') {   // smoke drifts the same way whatever the heading
+    const fx = x + Math.sin(hdg) * 2 * k * -1 * -1 * 0, fy = y;
+    const cx = x + (Math.sin(hdg) * 2) * k * 0 + Math.sin(hdg) * (-(-2)) * k * 0, cy = y;
+    for (let i = 0; i < 7; i++) { const age = (t * 0.55 + i / 7) % 1, r = (2 + age * 7) * k * 0.9;
+      g.beginPath(); g.arc(fx + age * 26 * k * 0.8, cy - age * 16 * k * 0.8, r, 0, 7);
+      g.fillStyle = eng ? 'rgba(70,58,44,' + 0.45 * (1 - age) + ')' : 'rgba(30,30,32,' + 0.5 * (1 - age) + ')'; g.fill(); }
+  }
+}
+
+function render(g, st, w, h, mode, t) {
+  const k = mode === 'big' ? 5.2 : 1.6;
+  sea(g, st, w, h, t);
+  if (mode === 'big') { place(g, st, 'steam', w * 0.27, h * 0.52, 0, k, t); place(g, st, 'pirate', w * 0.74, h * 0.52, 0, k, t); }
+  else { const a = t * 0.45; place(g, st, 'steam', w * 0.3, h * 0.5, a, k, t); place(g, st, 'pirate', w * 0.7, h * 0.5, -a * 0.8 + 2, k, t); }
+}
+
+function drawStyle(id, can, mode, t) {
+  const g = can.getContext('2d'), w = can.width, h = can.height;
+  if (id !== 'pix') { render(g, id === 'eng' ? 'eng' : 'paint', w, h, mode, t); return; }
+  const f = 4, sm = document.createElement('canvas'); sm.width = w / f; sm.height = h / f;
+  const sg = sm.getContext('2d'); sg.scale(1 / f, 1 / f); render(sg, 'pix', w, h, mode, t); sg.setTransform(1, 0, 0, 1, 0, 0);
+  const im = sg.getImageData(0, 0, sm.width, sm.height), d = im.data, L = 5;
+  for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) d[i + c] = Math.round(d[i + c] / 255 * L) / L * 255;
+  sg.putImageData(im, 0, 0); g.imageSmoothingEnabled = false; g.drawImage(sm, 0, 0, w, h);
+}
+
+STYLES.forEach(([id]) => drawStyle(id, cv[id].big, 'big', 1.2));
+function loop(ms) { const t = ms / 1000; STYLES.forEach(([id]) => drawStyle(id, cv[id].strip, 'strip', t)); requestAnimationFrame(loop); }
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
