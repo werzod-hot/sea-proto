@@ -1820,10 +1820,10 @@ function portScreen() {
     const ry = row(i, L.repair, cost, '-', '', false, Math.round(S.hull) + '%  (' + t('aGo', C.REPAIR_STEP) + ')');
     btn(buyX, ry, bw, bh, L.bMend, S.hull < C.HULL_START && S.money >= cost, repair, true);
   }
-  const fy = py + ph - foot + 8, fw = Math.min(200, pw * 0.32);
-  portExtras(px, fy, pw - fw - 32 - 42);
-  btn(px + pw - 16 - fw - 42, fy, 36, 34, '⇄', marketNames().length > 1, nextDest, false);
-  btn(px + pw - 16 - fw, fy, fw, 34, t('bCast', other.toUpperCase()) + ' ' + distKm(S.port, other).toFixed(0) + ' km', true, castOff, false);
+  const fy = py + ph - foot + 8, fw = Math.min(124, pw * 0.2), dw = Math.min(160, pw * 0.26);   // destination picker and cast-off are two separate buttons
+  portExtras(px, fy, pw - fw - dw - 32 - 12);
+  btn(px + pw - 16 - fw - 6 - dw, fy, dw, 34, '⇄ ' + other.toUpperCase() + ' ' + distKm(S.port, other).toFixed(0) + ' km', marketNames().length > 1, nextDest, false);
+  btn(px + pw - 16 - fw, fy, fw, 34, L.bCastOnly || t('bCast', '').replace(/[:\s]+$/, ''), true, castOff, false);
 }
 function rotateHint() { ctx.fillStyle = 'rgba(5,15,20,0.85)'; ctx.fillRect(0, 0, W, H); paper(t('rotate'), 16); }
 

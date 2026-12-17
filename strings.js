@@ -847,6 +847,7 @@ const NET_TEXT = {
   it: {"boardPrivacy": "Privacy", "boardBtn": "Classifica", "boardTitle": "Classifica della rotta del giorno, {0}", "boardRank": "Sei al posto {0}", "boardNone": "Oggi nessun risultato. Sii il primo.", "boardWait": "Caricamento...", "boardOff": "Nessun collegamento con la classifica. Il gioco funziona lo stesso.", "boardPirates": "Pirati sconfitti questo mese da tutti i capitani: {0}", "boardNote": "Prima le stelle, poi velocità e perdite. Gli altri vedono il tuo soprannome.", "nickQ": "Il tuo soprannome:"},
 };
 for (const c in NET_TEXT) Object.assign(LANGS[c], NET_TEXT[c]);
+LANGS.en.bCastOnly = 'CAST OFF'; LANGS.ru.bCastOnly = 'ОТДАТЬ ШВАРТОВЫ';   // other languages derive it from bCast
 let L = LANGS.en;
 function setLang(code) {
   if (!LANGS[code]) code = 'en';
