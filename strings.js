@@ -848,6 +848,14 @@ const NET_TEXT = {
 };
 for (const c in NET_TEXT) Object.assign(LANGS[c], NET_TEXT[c]);
 LANGS.en.bCastOnly = 'CAST OFF'; LANGS.ru.bCastOnly = 'ОТДАТЬ ШВАРТОВЫ';   // other languages derive it from bCast
+Object.assign(LANGS.en, {   // job board; other languages fall back to English until translated
+  jobsTitle: 'JOB BOARD · {0}', jobCarry: 'Carry {0} {1} to {2}', jobBring: 'Bring {0} {1} of your own to {2}', jobHunt: 'Sink or board {0} pirate ship(s)',
+  jobPay: 'Pays ƒ {0}', jobTake: 'TAKE', jobDrop: 'DROP JOB', jobActive: 'Active: {0}', jobNone: 'Take one job at a time. Finish or drop it to take another.',
+  jobTaken: 'Job taken: {0}. Pays ƒ {1}.', jobDone: 'Job done: +ƒ {0}', jobFail: 'Job failed: the cargo did not arrive.', jobProg: 'Job: {0}/{1} pirates', jobNeed: 'Job: you need {0} {1} on board here.' });
+Object.assign(LANGS.ru, {
+  jobsTitle: 'ДОСКА ЗАКАЗОВ · {0}', jobCarry: 'Довези {0} {1} в {2}', jobBring: 'Привези {0} {1} (свои) в {2}', jobHunt: 'Потопи или возьми на абордаж пиратов: {0}',
+  jobPay: 'Плата ƒ {0}', jobTake: 'ВЗЯТЬ', jobDrop: 'ОТКАЗАТЬСЯ', jobActive: 'Заказ: {0}', jobNone: 'Один заказ за раз. Выполни или откажись, чтобы взять другой.',
+  jobTaken: 'Заказ взят: {0}. Плата ƒ {1}.', jobDone: 'Заказ выполнен: +ƒ {0}', jobFail: 'Заказ провален: груз не дошёл.', jobProg: 'Заказ: пиратов {0}/{1}', jobNeed: 'Заказ: нужно {0} {1} на борту.' });
 let L = LANGS.en;
 function setLang(code) {
   if (!LANGS[code]) code = 'en';

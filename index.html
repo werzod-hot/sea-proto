@@ -220,6 +220,7 @@ function enterPort(name, first, towed) {
   else addLog(t('mooredFirst', name, otherPort(name)));
   seasonArrive();
   if (S.daily && !first && !towed) dailyFinish('ok');
+  if (!first) jobArrive(name);
   saveGame();
 }
 function buy(g) {
@@ -337,7 +338,7 @@ cv.addEventListener('pointerdown', e => {
   if (S.state === 'pause') { S.state = 'sail'; return; }
   if (S.state === 'wrecked') { tow(); return; }
   if (S.state === 'title') { startGame(); return; }
-  if (S.state === 'crew' || S.state === 'card' || S.state === 'dev' || S.state === 'yard' || S.state === 'board') { const b = hitBtn(e.clientX, e.clientY); if (b) { click(); b.act(); } return; }
+  if (S.state === 'crew' || S.state === 'card' || S.state === 'dev' || S.state === 'yard' || S.state === 'jobs' || S.state === 'board') { const b = hitBtn(e.clientX, e.clientY); if (b) { click(); b.act(); } return; }
   if (S.state === 'poster') { S.state = 'port'; return; }
   if (S.state === 'port') { portPress(e.clientX, e.clientY); return; }
   if (S.state === 'sail') {
@@ -946,10 +947,10 @@ const R_ = {
   DAILY_PAY: [140, 260], DAILY_QTY: [4, 9], DAILY_SINK_BONUS: 80,
   EPOCH: Date.UTC(2026, 0, 5), // a Monday; one real week = one season, four weeks = one year, then round again
   SEASON: [   // price multipliers by good, coal price, sea state (roll period x, gusts x)
-    { goods: { cloth: 1.15 }, coal: 1, roll: 1, gust: 1 },
-    { goods: { salt: 0.8 }, coal: 0.9, roll: 1.2, gust: 0.7 },
-    { goods: { oil: 0.8 }, coal: 1, roll: 1, gust: 1.1 },
-    { goods: { coffee: 1.15 }, coal: 1.5, roll: 0.8, gust: 1.6 },
+    { goods: { cloth: 1.15 }, coal: 1, roll: 1, gust: 1, sea: ['#1f5468', '#0f3141'], amp: 1 },
+    { goods: { salt: 0.8 }, coal: 0.9, roll: 1.4, gust: 0.5, sea: ['#2b8296', '#124b5e'], amp: 0.5 },   // summer: calm, bright, slow roll
+    { goods: { oil: 0.8 }, coal: 1, roll: 0.9, gust: 1.4, sea: ['#2b5560', '#12303a'], amp: 1.5 },
+    { goods: { coffee: 1.15 }, coal: 1.5, roll: 0.65, gust: 2.1, sea: ['#2d4652', '#0a1c27'], amp: 2.6 },   // winter: dark sea, big waves, fast roll, strong gusts
   ],
   YEAR: 1866,
   BOUNTY_WINS: 3, BOUNTY_VOY: 8, BOUNTY_CHANCE: 0.35, BOUNTY_REWARD: 1200, // "base map done" = 8 voyages and 3 pirates beaten
@@ -973,13 +974,13 @@ function seasonFx() { return R_.SEASON[season()]; }
 function saveGame() {
   if (!S || S.state === 'title' || S.state === 'lang') return;
   const d = { v: 1, up: S.up, tut: S.tut, money: S.money, hold: S.hold, paid: S.paid, coal: S.coal, hull: S.hull, port: S.port, voyages: S.voyages,
-    roster: S.roster, ship: S.ship, fallen: S.fallen, stats: S.stats, dailyDone: S.dailyDone, bountyDone: S.bountyDone, seasonSeen: S.seasonSeen, unlocked: S.unlocked };
+    roster: S.roster, ship: S.ship, fallen: S.fallen, stats: S.stats, dailyDone: S.dailyDone, bountyDone: S.bountyDone, seasonSeen: S.seasonSeen, unlocked: S.unlocked, job: S.job };
   try { localStorage.setItem(R_.SAVE_KEY, JSON.stringify(d)); } catch (e) {}
 }
 function loadSave() { try { return JSON.parse(localStorage.getItem(R_.SAVE_KEY) || 'null'); } catch (e) { return null; } }
 function retentionInit() {   // called from reset()
   Object.assign(S, { roster: [], ship: pick(SHIPS), fallen: [], stats: { sunk: 0, boarded: 0, escaped: 0 }, dailyDone: '', bountyDone: '', seasonSeen: -1, unlocked: false,
-    daily: null, boost: 0, boostUsed: false, dumped: false, smokeUsed: false, bounty: null, holesIn: 0, crewLost: 0, card: null });
+    job: null, daily: null, boost: 0, boostUsed: false, dumped: false, smokeUsed: false, bounty: null, holesIn: 0, crewLost: 0, card: null });
   fillRoster(false);
 }
 function startGame() {   // the first tap on the title: continue the saved game or start a new one
@@ -1182,6 +1183,7 @@ function maybeBounty() {   // after spawnPirate(): sometimes the pirate is the w
 }
 function pirateBeaten(how) {   // 'sunk' or 'boarded'
   S.stats[how]++;
+  if (S.job && S.job.kind === 'hunt' && !S.daily) { S.job.got++; if (S.job.got >= S.job.n) jobPay(); else addLog(t('jobProg', S.job.got, S.job.n), true); }
   if (API.ON) api('/pirate/sunk', {}).catch(() => {});
   if (S.daily && !S.daily.result) S.daily.result = how;
   if (E && E.wanted) { S.money += R_.BOUNTY_REWARD; S.bountyDone = monthKey(); addLog(t('bountyWon', E.wanted, R_.BOUNTY_REWARD), true); floatTxt(E.x, E.y - 160, '+ƒ ' + R_.BOUNTY_REWARD, '#f2d27a', 2); }
@@ -1317,6 +1319,68 @@ function buyUp(k) {
   if (lv >= UP.MAX || S.money < cost) return false;
   S.money -= cost; S.up[k]++; addLog(t('upDone', L['up_' + k], S.up[k])); saveGame(); return true;
 }
+// ---- job board (port): three offers a day per port, one active job at a time
+const JOB = { CARRY_PAY: [80, 24], BRING_MULT: 1.7, HUNT_PAY: 240 };   // carry: base + per unit; bring: x market price of your own goods; hunt: per pirate
+function jobOffers() {   // the same offers all day at one port
+  const r = seeded(hashStr('jobs' + today() + S.port)), to = pick(marketNames().filter(n => n !== S.port), r);
+  const g1 = pick(GOODS, r), q1 = 3 + Math.floor(r() * 5), g2 = pick(GOODS, r), q2 = 3 + Math.floor(r() * 4), n = 1 + Math.floor(r() * 2);
+  const to2 = pick(marketNames().filter(x => x !== S.port), r), mk = MARKETS[to2].prices[g2.id];
+  return [
+    { kind: 'carry', good: g1.id, qty: q1, to, pay: Math.round((JOB.CARRY_PAY[0] + JOB.CARRY_PAY[1] * q1) / 10) * 10 },
+    { kind: 'bring', good: g2.id, qty: q2, to: to2, pay: Math.round(mk * q2 * JOB.BRING_MULT / 10) * 10 },
+    { kind: 'hunt', n, got: 0, pay: JOB.HUNT_PAY * n },
+  ];
+}
+function jobText(j) {
+  if (j.kind === 'hunt') return t('jobHunt', j.n);
+  return t(j.kind === 'carry' ? 'jobCarry' : 'jobBring', j.qty, L.g[j.good], j.to);
+}
+function jobTake(j) {
+  if (S.job) return false;
+  if (j.kind === 'carry') { if (holdCap() - holdUsed() < j.qty) return false; S.hold[j.good] += j.qty; }
+  S.job = Object.assign({}, j); S.destName = j.to || S.destName; addLog(t('jobTaken', jobText(j), j.pay), true); saveGame(); return true;
+}
+function jobDrop() {
+  if (!S.job) return false;
+  if (S.job.kind === 'carry') { const k = Math.min(S.job.qty, S.hold[S.job.good]); S.hold[S.job.good] -= k; }   // the shipper takes his cargo back
+  S.job = null; saveGame(); return true;
+}
+function jobPay() {
+  const j = S.job; if (!j) return;
+  S.money += j.pay; S.job = null; addLog(t('jobDone', j.pay), true); floatTxt(S.x, S.y - 60, '+ƒ ' + j.pay, '#f2d27a', 2); saveGame();
+}
+function jobArrive(name) {
+  const j = S.job; if (!j || S.daily || !j.to || j.to !== name) return;
+  if (S.hold[j.good] >= j.qty) {
+    if (j.kind === 'bring') S.paid[j.good] -= S.paid[j.good] / S.hold[j.good] * j.qty;
+    S.hold[j.good] -= j.qty; jobPay();
+  } else if (j.kind === 'carry') { S.job = null; addLog(t('jobFail'), true); }
+  else addLog(t('jobNeed', j.qty, L.g[j.good]), true);
+}
+function jobsScreen() {
+  ctx.fillStyle = 'rgba(5,15,20,0.55)'; ctx.fillRect(0, 0, W, H); S.btns = [];
+  const pw = Math.min(W - 24, 600), ph = H - 16, px = (W - pw) / 2, py = 8;
+  ctx.fillStyle = '#efe4c6'; ctx.fillRect(px, py, pw, ph);
+  ctx.strokeStyle = '#a8843f'; ctx.lineWidth = 1; ctx.strokeRect(px + 5, py + 5, pw - 10, ph - 10);
+  ctx.textAlign = 'left'; ctx.fillStyle = '#33260f'; ctx.font = 'bold 17px Georgia, serif';
+  const ttl = t('jobsTitle', S.port.toUpperCase()); fitText(ttl, pw - 200, 17, 'bold '); ctx.fillText(ttl, px + 16, py + 28);
+  btn(px + pw - 86, py + 12, 72, 26, L.back, true, () => { S.state = 'port'; return true; }, false);
+  const top = py + 46, rh = Math.min(58, (ph - 110) / 3);
+  jobOffers().forEach((j, i) => {
+    const y = top + i * rh;
+    if (i % 2) { ctx.fillStyle = 'rgba(168,132,63,0.1)'; ctx.fillRect(px + 8, y, pw - 16, rh); }
+    ctx.textAlign = 'left'; ctx.fillStyle = '#33260f'; ctx.font = 'bold 14px Georgia, serif';
+    const d = jobText(j); fitText(d, pw - 190, 14, 'bold '); ctx.fillText(d, px + 18, y + rh / 2 - 3);
+    ctx.font = 'italic 12px Georgia, serif'; ctx.fillStyle = '#6b5a3a'; ctx.fillText(t('jobPay', j.pay), px + 18, y + rh / 2 + 14);
+    btn(px + pw - 130, y + rh / 2 - 15, 114, 30, L.jobTake || t('jobTake'), !S.job && (j.kind !== 'carry' || holdCap() - holdUsed() >= j.qty), () => { if (jobTake(j)) { S.state = 'port'; return true; } return false; }, false);
+  });
+  const ay = top + 3 * rh + 8;
+  ctx.fillStyle = '#7a4e25'; ctx.font = 'bold 13px Georgia, serif'; ctx.textAlign = 'left';
+  if (S.job) {
+    const s = t('jobActive', jobText(S.job)) + (S.job.kind === 'hunt' ? '  ' + S.job.got + '/' + S.job.n : ''); fitText(s, pw - 150, 13, 'bold '); ctx.fillText(s, px + 18, ay + 18);
+    btn(px + pw - 130, ay + 2, 114, 28, t('jobDrop'), true, () => jobDrop(), false);
+  } else { ctx.font = 'italic 12px Georgia, serif'; ctx.fillStyle = '#6b5a3a'; ctx.fillText(t('jobNone'), px + 18, ay + 18); }
+}
 function yardScreen() {
   ctx.fillStyle = 'rgba(5,15,20,0.55)'; ctx.fillRect(0, 0, W, H); S.btns = [];
   const pw = Math.min(W - 24, 600), ph = H - 16, px = (W - pw) / 2, py = 8;
@@ -1395,14 +1459,23 @@ function draw() {
   const sx = S.shake > 0 ? (Math.random() - 0.5) * 8 * S.shake : 0, sy = S.shake > 0 ? (Math.random() - 0.5) * 8 * S.shake : 0;
   // sea fills the whole screen
   const g = ctx.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, Math.max(W, H) * 0.75);
-  g.addColorStop(0, '#1f5468'); g.addColorStop(1, '#0f3141');
+  const sf = seasonFx();
+  g.addColorStop(0, sf.sea[0]); g.addColorStop(1, sf.sea[1]);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1.2;
+  ctx.strokeStyle = 'rgba(255,255,255,' + (0.06 + 0.04 * sf.amp) + ')'; ctx.lineWidth = 1.2 * Math.max(1, sf.amp * 0.8);
   const step = 64, wox = W / 2 - S.x * C.ZOOM, woy = H / 2 - S.y * C.ZOOM, x0 = Math.floor(-wox / step) - 1, y0 = Math.floor(-woy / step) - 1;
   for (let i = x0; i < x0 + W / step + 3; i++) for (let j = y0; j < y0 + H / step + 3; j++) {
     const ph = Math.sin(S.t * 1.3 + i * 0.7 + j * 1.1);
-    const wx = i * step + ((j % 2) * step / 2) + wox, wy = j * step + woy + ph * 3;
-    ctx.beginPath(); ctx.moveTo(wx - 7, wy); ctx.quadraticCurveTo(wx, wy - 4, wx + 7, wy); ctx.stroke();
+    const wx = i * step + ((j % 2) * step / 2) + wox, wy = j * step + woy + ph * 3 * sf.amp, wl = 7 * (0.7 + sf.amp * 0.4);
+    ctx.beginPath(); ctx.moveTo(wx - wl, wy); ctx.quadraticCurveTo(wx, wy - 4 * sf.amp, wx + wl, wy); ctx.stroke();
+  }
+  if (sf.gust > 1.2) {   // windy seasons: streaks of spray blowing across the screen
+    ctx.strokeStyle = 'rgba(235,245,250,' + Math.min(0.4, 0.12 * sf.gust) + ')'; ctx.lineWidth = 1.5;
+    const n = Math.round((sf.gust - 1) * 16);
+    for (let k = 0; k < n; k++) {
+      const x = ((k * 173 + S.t * 150 * sf.gust) % (W + 120)) - 60, y = (k * 97 + Math.sin(k) * 40 + H) % H;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 26 * sf.gust, y + 8); ctx.stroke();
+    }
   }
   ctx.save(); world(sx, sy);
   ctx.beginPath(); LAND.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
@@ -1719,6 +1792,7 @@ function overlay() {
   if (S.state === 'port') { portScreen(); return; }
   if (S.state === 'crew') { crewScreen(); return; }
   if (S.state === 'yard') { yardScreen(); return; }
+  if (S.state === 'jobs') { jobsScreen(); return; }
   if (S.state === 'dev') { if (devBack() === 'port') portScreen(); else { ctx.fillStyle = 'rgba(5,15,20,0.5)'; ctx.fillRect(0, 0, W, H); S.btns = []; } devScreen(); return; }
   if (S.state === 'card') { cardScreen(); return; }
   if (S.state === 'board') { boardScreen(); return; }
@@ -1779,7 +1853,8 @@ function portScreen() {
   ctx.textAlign = 'right'; ctx.font = 'italic 12px Georgia, serif'; ctx.fillStyle = '#6b5a3a';
   ctx.fillText(t('voyage', clock(), S.voyages + 1), px + pw - 16, py + 26);
   ctx.textAlign = 'left'; ctx.font = '13px Georgia, serif'; ctx.fillStyle = '#33260f';
-  const stl = t('status', Math.floor(S.money), holdUsed() + '/' + holdCap(), Math.floor(S.coal) + '/' + C.COAL_START, Math.round(S.hull)); fitText(stl, pw - 150, 13, ''); ctx.fillText(stl, px + 16, py + 47);
+  const stl = t('status', Math.floor(S.money), holdUsed() + '/' + holdCap(), Math.floor(S.coal) + '/' + C.COAL_START, Math.round(S.hull)); fitText(stl, pw - 185, 13, ''); ctx.fillText(stl, px + 16, py + 47);
+  btn(px + pw - 162, py + 33, 26, 22, S.job ? '📜•' : '📜', true, () => { S.state = 'jobs'; return true; }, false);
   btn(px + pw - 72, py + 33, 56, 22, '🌐 ' + langCode.toUpperCase(), true, openLang, false);
   btn(px + pw - 102, py + 33, 26, 22, '?', true, showHelp, false);
   btn(px + pw - 132, py + 33, 26, 22, '🏆', true, openBoard, false);
