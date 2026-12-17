@@ -23,9 +23,9 @@
 </head>
 <body>
 <h1>Игра D: вопросы к следующему тесту</h1>
-<p class="note">Игра: <a href="https://werzod-hot.github.io/sea-proto/" target="_blank">werzod-hot.github.io/sea-proto</a>. Отвечай по ходу игры, ответы сохраняются на этом телефоне, даже если закрыть страницу. Каждый вопрос отдельно: ответил, нажал «✔ Пройден: скопировать ответ», вставил мне в чат. Остальные ждут твоего теста. Для DEV-меню открывай игру по ссылке <a href="https://werzod-hot.github.io/sea-proto/?dev=1" target="_blank">sea-proto/?dev=1</a>: в порту кнопка DEV (пираты, сезон, деньги), в море ряд кнопок над центром (пират, пират месяца, убрать пирата, телепорт к порту, ремонт).</p>
+<p class="note">Игра: <a href="https://werzod-hot.github.io/sea-proto/" target="_blank">werzod-hot.github.io/sea-proto</a>. Отвечай по ходу игры, ответы сохраняются на этом телефоне, даже если закрыть страницу. Внизу кнопка «📋 Скопировать все ответы»: одним нажатием копирует всё, вставь мне в чат. Для DEV-меню открывай игру по ссылке <a href="https://werzod-hot.github.io/sea-proto/?dev=1" target="_blank">sea-proto/?dev=1</a>: в порту кнопка DEV (пираты, сезон, деньги), в море ряд кнопок над центром (пират, пират месяца, убрать пирата, телепорт к порту, ремонт).</p>
 <div id="list"></div>
-<div id="out"><span id="cnt">Отвечено 0</span><button onclick="resetAll()">Очистить всё</button></div>
+<div id="out"><span id="cnt">Отвечено 0</span><button onclick="copyAll()" style="font-weight:bold">📋 Скопировать все ответы</button><button onclick="resetAll()">Очистить всё</button></div>
 <script>
 const Q = [
   ['Бой', [
@@ -111,6 +111,13 @@ function doneQ(n, btn) {
   const t = 'Тест D: ' + n + (a['q' + n] || '-') + (a['c' + n] ? ': ' + a['c' + n] : '');
   const ok = () => { saved['d' + n] = 1; localStorage.setItem(KEY, JSON.stringify(Object.assign({}, a, { ['d' + n]: 1 }))); paint(); };
   if (navigator.clipboard) navigator.clipboard.writeText(t).then(ok).catch(() => { prompt('Скопируй:', t); ok(); }); else { prompt('Скопируй:', t); ok(); }
+}
+function copyAll() {
+  const a = collect(), lines = [];
+  for (let n = 1; n <= 29; n++) if (a['q' + n] || a['c' + n]) lines.push('Тест D: ' + n + (a['q' + n] || '-') + (a['c' + n] ? ': ' + a['c' + n] : ''));
+  if (!lines.length) { alert('Ответов пока нет'); return; }
+  const t = lines.join('\n');
+  if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => alert('Скопировано ответов: ' + lines.length)).catch(() => prompt('Скопируй:', t)); else prompt('Скопируй:', t);
 }
 function resetAll() { if (confirm('Стереть все ответы на этой странице?')) { localStorage.removeItem(KEY); location.reload(); } }
 document.querySelectorAll('section').forEach(sec => {});
