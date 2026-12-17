@@ -1278,13 +1278,18 @@ function openDev() { S.devBack = S.state; S.state = 'dev'; ptrs.clear(); S.press
 function devScreen() {
   ctx.fillStyle = 'rgba(5,15,20,0.6)'; ctx.fillRect(0, 0, W, H);
   const inPort = devBack() === 'port';
-  const w = Math.min(320, W - 40), x = (W - w) / 2; let y = inPort ? 20 : 30;
+  const w = Math.min(320, W - 40), x = (W - w) / 2; let y = inPort ? 20 : 16;
   const back = () => { S.state = devBack(); S.devBack = null; };
   const row = (label, act) => { btn(x, y, w, 28, label, true, act, false); y += 33; };
   ctx.fillStyle = '#f2d27a'; ctx.font = 'bold 14px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('DEV (уберём к релизу)', W / 2, y + 2); y += 12;
   row('☠ Пират месяца в следующем рейсе', () => { S.unlocked = true; S.bountyDone = ''; S.forceBounty = true; saveGame(); back(); return true; });
-  if (inPort) row('Рейс дня ещё раз', () => { S.dailyDone = ''; saveGame(); back(); return true; });
-  if (inPort) row('Сезон: ' + (L.seasons ? L.seasons[season()] : season()) + ' → следующий', () => { S.devSeason = (season() + 1) % 4; enterPort(S.port, true); S.state = 'dev'; return true; });
+  row('Рейс дня ещё раз', () => { S.dailyDone = ''; saveGame(); back(); return true; });
+  row('Сезон: ' + (L.seasons ? L.seasons[season()] : season()) + ' → следующий' + (inPort ? '' : ' (цены в следующем порту)'), () => {
+    S.devSeason = (season() + 1) % 4;
+    if (inPort) { enterPort(S.port, true); S.state = 'dev'; }   // re-moor so the quay prices follow the new season
+    else addLog(L.seasonNews[season()], true);                 // at sea: prices change on the next mooring
+    return true; });
+  if (!inPort && devBack() === 'sail') row('♻ Починить и заправить', () => { S.coal = C.COAL_START; S.hull = C.HULL_START; fixShip(S); return true; });
   row('Пираты: ' + ({ normal: 'через рейс', always: 'каждый рейс', off: 'выключены' })[PIRATES] + ' (нажми, чтобы сменить)', () => { PIRATES = PIRATES === 'normal' ? 'always' : PIRATES === 'always' ? 'off' : 'normal'; localStorage.setItem('seaD.dev.pirates', PIRATES); return true; });
   row('+ƒ 1000', () => { S.money += 1000; saveGame(); return true; });
   row('Закрыть', () => { back(); return true; });
