@@ -12,7 +12,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<script src="strings.js?v=63"></script>
+<script src="strings.js?v=64"></script>
 <script>
 // ===================== CONSTANTS (all tunable numbers) =====================
 const C = {
@@ -464,10 +464,12 @@ function update(dtReal) {
   for (const p of PORTS) {
     const d = Math.hypot(p.px - S.x, p.py - S.y);
     if (p === dest) {
-      if (d < C.DOCK_RADIUS_KM * K) {
+      if (d < Math.max(C.DOCK_RADIUS_KM * K, 24 / C.ZOOM + 14)) {   // the whole painted medallion is the dock, not only its centre
         if (Math.abs(S.v) <= C.DOCK_MAX_SPEED) { whistle(); bell(); enterPort(dest.name); return; }
         else if (S.t - S.warnedFast > 4) { S.warnedFast = S.t; addLog(t('tooFast'), true); }
       }
+    } else if (MARKETS[p.name] && d < 24 / C.ZOOM + 14 && Math.abs(S.v) <= C.DOCK_MAX_SPEED && S.voyT > 4 && p.name !== S.port) {   // touching any town's medallion at slow speed moors there too
+      whistle(); bell(); enterPort(p.name); return;
     } else if (!MARKETS[p.name] && d < 1.1 * K && !S.passed.has(p.name)) { S.passed.add(p.name); addLog(t('passing', p.name)); }
   }
   S.smokeT -= dt;
