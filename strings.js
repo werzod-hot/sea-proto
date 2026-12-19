@@ -848,6 +848,8 @@ const NET_TEXT = {
 };
 for (const c in NET_TEXT) Object.assign(LANGS[c], NET_TEXT[c]);
 LANGS.en.bCastOnly = 'CAST OFF'; LANGS.ru.bCastOnly = 'ОТДАТЬ ШВАРТОВЫ';   // other languages derive it from bCast
+Object.assign(LANGS.en, { cls_sloop: 'Sloop', cls_coaster: 'Coastal steamer', cls_liner: 'Packet liner', cls_ironclad: 'Ironclad', clsNew: 'New ship: {0}', clsDesc: 'Hold {0}, bunker {1}, armour -{2}%, speed +{3}%. Upgrades carry over.', clsDone: 'The yard hands you a new ship: {0}.' });
+Object.assign(LANGS.ru, { cls_sloop: 'Шлюп', cls_coaster: 'Каботажный пароход', cls_liner: 'Почтовый пароход', cls_ironclad: 'Броненосец', clsNew: 'Новый корабль: {0}', clsDesc: 'Трюм {0}, бункер {1}, броня -{2}%, ход +{3}%. Улучшения сохраняются.', clsDone: 'Верфь передаёт вам новый корабль: {0}.' });
 Object.assign(LANGS.en, {   // job board; other languages fall back to English until translated
   jobsTitle: 'JOB BOARD · {0}', jobCarry: 'Carry {0} {1} to {2}', jobBring: 'Bring {0} {1} of your own to {2}', jobHunt: 'Sink or board {0} pirate ship(s)',
   jobPay: 'Pays ƒ {0}', jobTake: 'TAKE', jobDrop: 'DROP JOB', jobActive: 'Active: {0}', jobNone: 'Take one job at a time. Finish or drop it to take another.',
