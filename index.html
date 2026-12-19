@@ -1817,12 +1817,12 @@ function wrap(text, maxW) {
 function paper(text, size) {
   const w = Math.min(W - 60, 420);
   ctx.font = size + 'px Georgia, serif';
-  const lines = text.split('\n').flatMap(t => t ? wrap(t, w - 28) : ['']), h = lines.length * (size + 4) + 24;
+  const lines = text.split('\n').flatMap(t => t ? wrap(t, w - 28) : ['']), h = lines.length * (size + 4) + 44;
   ctx.save(); ctx.translate(W / 2, Math.max(10, H / 2 - h / 2 - 20)); ctx.rotate(-0.01);
   ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(-w / 2 + 3, 3, w, h);
   panel(-w / 2, 0, w, h);
   ctx.fillStyle = '#33260f'; ctx.textAlign = 'center';
-  lines.forEach((s, i) => ctx.fillText(s, 0, 16 + size * 0.8 + i * (size + 4)));
+  lines.forEach((s, i) => ctx.fillText(s, 0, 26 + size * 0.8 + i * (size + 4)));
   ctx.restore();
 }
 function overlay() {
