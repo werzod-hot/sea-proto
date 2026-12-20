@@ -12,7 +12,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<script src="strings.js?v=68"></script>
+<script src="strings.js?v=69"></script>
 <script>
 // ===================== CONSTANTS (all tunable numbers) =====================
 const C = {
@@ -1322,19 +1322,20 @@ const HAVEN = { FIGHTERS: 4, FIGHTERS_COST: 120, RUMOUR_COST: 40 };
 function ups() { if (!S.up) S.up = { engine: 0, armor: 0, guns: 0, hold: 0 }; return S.up; }
 // ---- ship classes: a bigger class is a new ship from the yard (more hold, bunker and armour, a bigger hull on screen); upgrades never change her size
 const SHIPCLS = [
-  { id: 'sloop',    scale: 1.1,  hold: 20, coal: 34, armor: 1,    speed: 1,    price: 0 },
-  { id: 'coaster',  scale: 1.45, hold: 34, coal: 48, armor: 0.85, speed: 1.05, price: 2500 },
-  { id: 'liner',    scale: 1.8,  hold: 50, coal: 64, armor: 0.7,  speed: 1.1,  price: 6500 },
-  { id: 'ironclad', scale: 2.2,  hold: 62, coal: 80, armor: 0.55, speed: 1.1,  price: 14000 },
+  { id: 'sloop',    model: 'Gabbiano Mk I',  scale: 1.1,  hold: 20, coal: 34, armor: 1,    speed: 1,    price: 0 },
+  { id: 'coaster',  model: 'Delfino Mk II',  scale: 1.45, hold: 34, coal: 48, armor: 0.85, speed: 1.05, price: 2500 },
+  { id: 'liner',    model: 'Aquila Mk III',  scale: 1.8,  hold: 50, coal: 64, armor: 0.7,  speed: 1.1,  price: 6500 },
+  { id: 'ironclad', model: 'Bora Mk IV',     scale: 2.2,  hold: 62, coal: 80, armor: 0.55, speed: 1.1,  price: 14000 },
 ];
 function clsI() { return Math.min(SHIPCLS.length - 1, S.cls || 0); }
 function cls() { return SHIPCLS[clsI()]; }
+function clsLabel(c) { return c.model + ' · ' + (L['cls_' + c.id] || t('cls_' + c.id)); }   // yard model name and class, e.g. Aquila Mk III · Packet liner
 function shipScale() { return cls().scale; }
 function coalMax() { return cls().coal; }
 function buyShip() {
   const n = SHIPCLS[clsI() + 1]; if (!n || S.money < n.price) return false;
   S.money -= n.price; S.cls = clsI() + 1; S.coal = coalMax(); S.hull = C.HULL_START; fixShip(S);
-  addLog(t('clsDone', L['cls_' + n.id] || t('cls_' + n.id)), true); saveGame(); return true;
+  addLog(t('clsDone', clsLabel(n)), true); saveGame(); return true;
 }
 function holdCap() { return cls().hold + UP.hold * ups().hold; }
 function engineK() { return (1 + UP.engine * ups().engine) * cls().speed; }
@@ -1414,6 +1415,7 @@ function yardScreen() {
   const ttl = t('yardTitle', S.port.toUpperCase()); fitText(ttl, pw - 200, 17, 'bold '); ctx.fillText(ttl, px + 16, py + 28);
   ctx.textAlign = 'right'; ctx.font = 'bold 14px Georgia, serif'; ctx.fillStyle = '#7a4e25'; ctx.fillText('ƒ ' + Math.floor(S.money), px + pw - 100, py + 28);
   btn(px + pw - 86, py + 12, 72, 26, L.back, true, () => { S.state = 'port'; return true; }, false);
+  ctx.textAlign = 'left'; ctx.font = 'italic 11px Georgia, serif'; ctx.fillStyle = '#6b5a3a'; ctx.fillText(clsLabel(cls()), px + 16, py + 43);
   const nextC = SHIPCLS[clsI() + 1], rows = UP.KEYS.length + (nextC ? 1 : 0), top = py + 50, rh = Math.min(64, (ph - 78) / rows);
   UP.KEYS.forEach((k, i) => {
     const y = top + i * rh, lv = ups()[k];
@@ -1427,7 +1429,7 @@ function yardScreen() {
     const y = top + UP.KEYS.length * rh;
     ctx.fillStyle = 'rgba(122,78,37,0.14)'; ctx.fillRect(px + 8, y, pw - 16, rh);
     ctx.textAlign = 'left'; ctx.fillStyle = '#33260f'; ctx.font = 'bold 15px Georgia, serif';
-    const nm = t('clsNew', t('cls_' + nextC.id)); fitText(nm, pw - 180, 15, 'bold '); ctx.fillText(nm, px + 18, y + rh / 2 - 3);
+    const nm = t('clsNew', clsLabel(nextC)); fitText(nm, pw - 180, 15, 'bold '); ctx.fillText(nm, px + 18, y + rh / 2 - 3);
     ctx.font = 'italic 12px Georgia, serif'; ctx.fillStyle = '#6b5a3a'; const d = t('clsDesc', nextC.hold, nextC.coal, Math.round((1 - nextC.armor) * 100), Math.round((nextC.speed - 1) * 100)); fitText(d, pw - 200, 12, 'italic '); ctx.fillText(d, px + 18, y + rh / 2 + 14);
     btn(px + pw - 150, y + rh / 2 - 15, 134, 30, t('upBuy', nextC.price), S.money >= nextC.price, buyShip, false);
   }
