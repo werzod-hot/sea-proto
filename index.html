@@ -2099,9 +2099,9 @@ function rotateHint() { ctx.fillStyle = 'rgba(5,15,20,0.85)'; ctx.fillRect(0, 0,
 // ===================== LOOP =====================
 reset();
 let last = performance.now();
-const PERF = { ema: 16, n: 0 }; let LITE = /[?&]lite=1/.test(location.search);
+const PERF = { ema: 16, n: 0 }; let LITE = /[?&]lite=1/.test(location.search) || (() => { try { return localStorage.getItem('seaLite') === '1'; } catch (e) { return false; } })();   // remembered once a phone proved too slow
 function frame(now) {
-  const raw = now - last; if (raw < 250 && !LITE) { PERF.ema = PERF.ema * 0.95 + raw * 0.05; if (++PERF.n > 150 && PERF.ema > 38) LITE = true; }   // slow phone: drop the painted sea/land textures on its own
+  const raw = now - last; if (raw < 250 && !LITE) { PERF.ema = PERF.ema * 0.8 + raw * 0.2; if (++PERF.n > 12 && PERF.ema > 45) { LITE = true; try { localStorage.setItem('seaLite', '1'); } catch (e) {} } }   // slow phone: drop the painted sea/land textures on its own
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   // hold a BUY or SELL button to keep trading
   if (S.press && S.state === 'port' && now > S.press.next) { if (S.press.b.act()) click(); S.press.next = now + 110; }
