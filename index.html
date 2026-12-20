@@ -12,7 +12,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<script src="strings.js?v=73"></script>
+<script src="strings.js?v=77"></script>
 <script>
 // ===================== CONSTANTS (all tunable numbers) =====================
 const C = {
@@ -1496,6 +1496,39 @@ function tutBanner() {
 
 // ===================== DRAW =====================
 function world(sx, sy) { ctx.translate(W / 2 + sx, H / 2 + sy); ctx.scale(C.ZOOM, C.ZOOM); ctx.translate(-S.x, -S.y); }
+// Land (glow, fill, painted texture, outline) is drawn once into 512px tiles and then only copied: no clipping or big fills per frame.
+const LT = { size: 512, tiles: new Map(), bb: null, zoom: 0, dpr: 0 };
+function landTile(i, j) {
+  const key = i + ',' + j, z = C.ZOOM;
+  if (LT.tiles.has(key)) return LT.tiles.get(key);
+  const m = LT.bb, T = LT.size;
+  let c = null;
+  if (i * T < m[2] && (i + 1) * T > m[0] && j * T < m[3] && (j + 1) * T > m[1]) {
+    c = document.createElement('canvas'); c.width = Math.round(T * DPR); c.height = Math.round(T * DPR);
+    const g = c.getContext('2d'); g.scale(DPR, DPR); g.translate(-i * T, -j * T); g.save(); g.scale(z, z);
+    g.beginPath(); LAND.forEach(([x, y], n) => n ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.lineJoin = 'round';
+    g.strokeStyle = 'rgba(120,185,180,0.35)'; g.lineWidth = 34 / z; g.stroke();
+    g.strokeStyle = 'rgba(160,210,190,0.35)'; g.lineWidth = 14 / z; g.stroke();
+    g.fillStyle = '#b5a275'; g.fill();
+    const im = TEXI.land;
+    if (im.complete && im.naturalWidth) { g.save(); g.clip(); g.scale(1 / z, 1 / z); g.globalAlpha = 0.92; g.fillStyle = g.createPattern(im, 'repeat'); g.fillRect(i * T - 2, j * T - 2, T + 4, T + 4); g.restore(); }
+    g.strokeStyle = '#6f5d3b'; g.lineWidth = 2 / z; g.stroke(); g.restore();
+  }
+  if (c && !(TEXI.land.complete && TEXI.land.naturalWidth)) return c;   // texture not decoded yet: draw this frame, rebuild next time
+  LT.tiles.set(key, c);
+  if (LT.tiles.size > 60) LT.tiles.delete(LT.tiles.keys().next().value);
+  return c;
+}
+function landLayer(sx, sy) {
+  const T = LT.size, z = C.ZOOM;
+  if (!LT.bb || LT.zoom !== z || LT.dpr !== DPR) {   // first use, or the zoom / screen density changed
+    let a = 1e9, b = 1e9, c = -1e9, d = -1e9; LAND.forEach(([x, y]) => { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); });
+    LT.bb = [a * z - 40, b * z - 40, c * z + 40, d * z + 40]; LT.zoom = z; LT.dpr = DPR; LT.tiles.clear();
+  }
+  const ox = Math.round((W / 2 + sx - S.x * z) * DPR) / DPR, oy = Math.round((H / 2 + sy - S.y * z) * DPR) / DPR;
+  const i0 = Math.floor(-ox / T), i1 = Math.floor((W - ox) / T), j0 = Math.floor(-oy / T), j1 = Math.floor((H - oy) / T);
+  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const t = landTile(i, j); if (t) ctx.drawImage(t, ox + i * T, oy + j * T, T, T); }
+}
 function draw() {
   S.btns = [];
   const sx = S.shake > 0 ? (Math.random() - 0.5) * 8 * S.shake : 0, sy = S.shake > 0 ? (Math.random() - 0.5) * 8 * S.shake : 0;
@@ -1522,14 +1555,8 @@ function draw() {
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 26 * sf.gust, y + 8); ctx.stroke();
     }
   }
+  landLayer(sx, sy);
   ctx.save(); world(sx, sy);
-  ctx.beginPath(); LAND.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(120,185,180,0.35)'; ctx.lineWidth = 34 / C.ZOOM; ctx.stroke();
-  ctx.strokeStyle = 'rgba(160,210,190,0.35)'; ctx.lineWidth = 14 / C.ZOOM; ctx.stroke();
-  ctx.fillStyle = '#b5a275'; ctx.fill();
-  ctx.save(); ctx.clip(); if (!LITE) { ctx.scale(1 / C.ZOOM, 1 / C.ZOOM); ctx.fillStyle = texPat('land'); ctx.globalAlpha = 0.92; ctx.fillRect(C.ZOOM * S.x - W, C.ZOOM * S.y - H, 2 * W, 2 * H); } ctx.restore();
-  ctx.strokeStyle = '#6f5d3b'; ctx.lineWidth = 2 / C.ZOOM; ctx.stroke();
   S.wake.forEach(w => { ctx.fillStyle = 'rgba(230,245,245,' + (0.35 * (1 - w.a / 2.5)) + ')'; ctx.beginPath(); ctx.arc(w.x, w.y, (3 + w.a * 5) / C.ZOOM * 0.6, 0, 7); ctx.fill(); });
   ctx.textAlign = 'center';
   PORTS.forEach(p => {
@@ -2099,9 +2126,9 @@ function rotateHint() { ctx.fillStyle = 'rgba(5,15,20,0.85)'; ctx.fillRect(0, 0,
 // ===================== LOOP =====================
 reset();
 let last = performance.now();
-const PERF = { ema: 16, n: 0 }; let LITE = /[?&]lite=1/.test(location.search) || (() => { try { return localStorage.getItem('seaLite') === '1'; } catch (e) { return false; } })();   // remembered once a phone proved too slow
+const PERF = { ema: 16, n: 0 }; let LITE = /[?&]lite=1/.test(location.search) || (() => { try { return localStorage.getItem('seaLite2') === '1'; } catch (e) { return false; } })();   // remembered once a phone proved too slow
 function frame(now) {
-  const raw = now - last; if (raw < 250 && !LITE) { PERF.ema = PERF.ema * 0.8 + raw * 0.2; if (++PERF.n > 12 && PERF.ema > 45) { LITE = true; try { localStorage.setItem('seaLite', '1'); } catch (e) {} } }   // slow phone: drop the painted sea/land textures on its own
+  const raw = now - last; if (raw < 250 && !LITE) { PERF.ema = PERF.ema * 0.8 + raw * 0.2; if (++PERF.n > 12 && PERF.ema > 45) { LITE = true; try { localStorage.setItem('seaLite2', '1'); } catch (e) {} } }   // slow phone: drop the painted sea/land textures on its own
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   // hold a BUY or SELL button to keep trading
   if (S.press && S.state === 'port' && now > S.press.next) { if (S.press.b.act()) click(); S.press.next = now + 110; }
