@@ -12,7 +12,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<script src="strings.js?v=69"></script>
+<script src="strings.js?v=71"></script>
 <script>
 // ===================== CONSTANTS (all tunable numbers) =====================
 const C = {
@@ -227,12 +227,12 @@ function enterPort(name, first, towed) {
 function buy(g) {
   const bp = buyPrice(g);
   if (S.money < bp || holdUsed() >= holdCap()) return false;
-  S.money -= bp; S.hold[g]++; S.paid[g] += bp; S.price[g] *= 1 + C.IMPACT; return true;
+  S.money -= bp; S.hold[g]++; S.paid[g] += bp; S.price[g] *= 1 + impact(); return true;
 }
 function sell(g) {
   if (S.hold[g] <= 0) return false;
   S.paid[g] -= S.paid[g] / S.hold[g];
-  S.money += sellPrice(g); S.hold[g]--; S.price[g] *= 1 - C.IMPACT; return true;
+  S.money += sellPrice(g); S.hold[g]--; S.price[g] *= 1 - impact(); return true;
 }
 function buyCoal() {
   if (S.money < S.coalPrice || S.coal > coalMax() - 1) return false;
@@ -911,14 +911,20 @@ function combatHud() {
   }
   enemyArrow();
 }
+function tag(txt, x, y, col, bold) {   // small leather plate with brass edge and cream text, centred on x,y
+  ctx.save(); ctx.font = (bold ? 'bold ' : 'italic ') + '11px Georgia, serif'; ctx.textAlign = 'center';
+  const w = ctx.measureText(txt).width + 14, h = 18;
+  ctx.fillStyle = 'rgba(43,33,19,0.88)'; rrect(x - w / 2, y - h / 2, w, h, 5); ctx.fill();
+  ctx.strokeStyle = col || '#c9a24e'; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.fillStyle = col === '#c4553a' ? '#ffd2c0' : '#f6ead0'; ctx.fillText(txt, x, y + 4); ctx.restore();
+}
 function enemyArrow() {
   const [vx, vy] = scr(E.x, E.y, 0, 0);
   if (vx > 24 && vx < W - 24 && vy > 24 && vy < H - 24) return;
   const dx = E.x - S.x, dy = E.y - S.y, a = Math.atan2(dy, dx), px = W / 2 + Math.cos(a) * (W / 2 - 80), py = H / 2 + Math.sin(a) * (H / 2 - 70);
   ctx.save(); ctx.translate(px, py); ctx.rotate(a); ctx.fillStyle = '#e0553a'; ctx.globalAlpha = 0.9;
   ctx.beginPath(); ctx.moveTo(13, 0); ctx.lineTo(-7, -8); ctx.lineTo(-7, 8); ctx.fill(); ctx.restore();
-  ctx.fillStyle = '#ffb8a0'; ctx.font = 'bold 11px Georgia, serif'; ctx.textAlign = 'center';
-  ctx.fillText((Math.hypot(dx, dy) / K).toFixed(1) + ' km', px - Math.cos(a) * 34, py - Math.sin(a) * 22 + 4);
+  tag((Math.hypot(dx, dy) / K).toFixed(1) + ' km', px - Math.cos(a) * 36, py - Math.sin(a) * 24, '#c4553a', true);
 }
 // engine and steering knocked out: the corner control goes red with a countdown
 function stunHud() {
@@ -1324,8 +1330,8 @@ function ups() { if (!S.up) S.up = { engine: 0, armor: 0, guns: 0, hold: 0 }; re
 const SHIPCLS = [
   { id: 'sloop',    model: 'Gabbiano Mk I',  scale: 1.1,  hold: 20, coal: 34, armor: 1,    speed: 1,    price: 0 },
   { id: 'coaster',  model: 'Delfino Mk II',  scale: 1.45, hold: 34, coal: 48, armor: 0.85, speed: 1.05, price: 2500 },
-  { id: 'liner',    model: 'Aquila Mk III',  scale: 1.8,  hold: 50, coal: 64, armor: 0.7,  speed: 1.1,  price: 6500 },
-  { id: 'ironclad', model: 'Bora Mk IV',     scale: 2.2,  hold: 62, coal: 80, armor: 0.55, speed: 1.1,  price: 14000 },
+  { id: 'liner',    model: 'Aquila Mk III',  scale: 1.8,  hold: 50, coal: 64, armor: 0.7,  speed: 1.1,  price: 5000 },
+  { id: 'ironclad', model: 'Bora Mk IV',     scale: 2.2,  hold: 62, coal: 80, armor: 0.55, speed: 1.1,  price: 10000 },
 ];
 function clsI() { return Math.min(SHIPCLS.length - 1, S.cls || 0); }
 function cls() { return SHIPCLS[clsI()]; }
@@ -1337,6 +1343,7 @@ function buyShip() {
   S.money -= n.price; S.cls = clsI() + 1; S.coal = coalMax(); S.hull = C.HULL_START; fixShip(S);
   addLog(t('clsDone', clsLabel(n)), true); saveGame(); return true;
 }
+function impact() { return C.IMPACT * Math.pow(Math.min(1, 20 / holdCap()), 0.8); }   // bigger ships trade in bigger lots: the market moves less per unit, so a bigger hold really earns more (tools/econ_d.py)
 function holdCap() { return cls().hold + UP.hold * ups().hold; }
 function engineK() { return (1 + UP.engine * ups().engine) * cls().speed; }
 function armorK() { return (1 - UP.armor * ups().armor) * cls().armor; }
@@ -1623,8 +1630,7 @@ function destArrow() {
   ctx.save(); ctx.translate(px, py); ctx.rotate(a); ctx.globalAlpha = 0.85;
   ctx.fillStyle = '#f2d27a'; ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-6, -7); ctx.lineTo(-6, 7); ctx.fill();
   ctx.restore();
-  ctx.fillStyle = 'rgba(242,210,122,0.9)'; ctx.font = 'italic 12px Georgia, serif'; ctx.textAlign = 'center';
-  ctx.fillText(dest.name + ', ' + (d / K).toFixed(1) + ' km', px - Math.cos(a) * 40, py - Math.sin(a) * 22 + 4);
+  tag(dest.name + ', ' + (d / K).toFixed(1) + ' km', px - Math.cos(a) * 52, py - Math.sin(a) * 26, '#c9a24e', false);
 }
 // small translucent brass dials across the top edge
 function compassDial(x, y, r, h) {
