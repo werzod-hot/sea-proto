@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>fetch('version.txt?'+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(v=>{v=v.trim();const u=new URL(location.href);if(v&&v!=='20261227091922'&&u.searchParams.get('v')!==v){u.searchParams.set('v',v);location.replace(u)}}).catch(()=>{})</script>
+<script>fetch('version.txt?'+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(v=>{v=v.trim();const u=new URL(location.href);if(v&&v!=='20261227211254'&&u.searchParams.get('v')!==v){u.searchParams.set('v',v);location.replace(u)}}).catch(()=>{})</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="screen-orientation" content="landscape">
 <title>Coal &amp; Cannon (prototype D)</title>
@@ -13,7 +13,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<script src="strings.js?v=20261227091922"></script>
+<script src="strings.js?v=20261227211254"></script>
 <script>
 // ===================== CONSTANTS (all tunable numbers) =====================
 const C = {
@@ -528,8 +528,8 @@ function pirateAllowed() {
 const PIRATE_TIER = [
   { spr: 'pirate',         scale: 1,    crew: 9,  size: 1, gun: null },
   { spr: 'pirate',         scale: 1.12, crew: 11, size: 1, gun: { cal: 1, reload: 3.4, range: 490, ang: 90, arc: 40 } },
-  { spr: 'pirate_frigate', scale: 1.35, crew: 14, size: 2, gun: { cal: 2, reload: 3.8, range: 500, ang: 90, arc: 40 } },
-  { spr: 'pirate_raider',  scale: 1.6,  crew: 16, size: 2, gun: { cal: 2, reload: 3.3, range: 520, ang: 90, arc: 40 } }
+  { spr: 'pirate_frigate', scale: 1.35, crew: 13, size: 2, gun: { cal: 2, reload: 4.8, range: 490, ang: 90, arc: 40 } },
+  { spr: 'pirate_raider',  scale: 1.6,  crew: 14, size: 2, gun: { cal: 2, reload: 4.6, range: 500, ang: 90, arc: 40 } }
 ];
 function pirateTier() { return PIRATE_TIER[Math.min(PIRATE_TIER.length - 1, S.cls || 0)]; }
 function spawnPirate() {
