@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>fetch('version.txt?'+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(v=>{v=v.trim();const u=new URL(location.href);if(v&&v!=='20261227211254'&&u.searchParams.get('v')!==v){u.searchParams.set('v',v);location.replace(u)}}).catch(()=>{})</script>
+<script>fetch('version.txt?'+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(v=>{v=v.trim();const u=new URL(location.href);if(v&&v!=='20261227212008'&&u.searchParams.get('v')!==v){u.searchParams.set('v',v);location.replace(u)}}).catch(()=>{})</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="screen-orientation" content="landscape">
 <title>Coal &amp; Cannon (prototype D)</title>
@@ -13,7 +13,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<script src="strings.js?v=20261227211254"></script>
+<script src="strings.js?v=20261227212008"></script>
 <script>
 // ===================== CONSTANTS (all tunable numbers) =====================
 const C = {
@@ -2127,9 +2127,9 @@ function rotateHint() { ctx.fillStyle = 'rgba(5,15,20,0.85)'; ctx.fillRect(0, 0,
 // ===================== LOOP =====================
 reset();
 let last = performance.now();
-const PERF = { ema: 16, n: 0 }; let LITE = /[?&]lite=1/.test(location.search) || (() => { try { return localStorage.getItem('seaLite2') === '1'; } catch (e) { return false; } })();   // remembered once a phone proved too slow
+const PERF = { ema: 16, n: 0 }; let LITE = /[?&]lite=1/.test(location.search) || (() => { try { return localStorage.getItem('seaLite3') === '1'; } catch (e) { return false; } })();   // remembered once a phone proved too slow
 function frame(now) {
-  const raw = now - last; if (raw < 250 && !LITE) { PERF.ema = PERF.ema * 0.8 + raw * 0.2; if (++PERF.n > 12 && PERF.ema > 45) { LITE = true; try { localStorage.setItem('seaLite2', '1'); } catch (e) {} } }   // slow phone: drop the painted sea/land textures on its own
+  const raw = now - last; if (raw < 250 && !LITE) { if (++PERF.n > 90) PERF.ema = PERF.ema * 0.95 + raw * 0.05; if (PERF.n > 150 && PERF.ema > 45) { LITE = true; try { localStorage.setItem('seaLite3', '1'); } catch (e) {} } }   // slow phone: drop the painted sea/land textures on its own
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   // hold a BUY or SELL button to keep trading
   if (S.press && S.state === 'port' && now > S.press.next) { if (S.press.b.act()) click(); S.press.next = now + 110; }
