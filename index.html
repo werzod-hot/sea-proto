@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>fetch('version.txt?'+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(v=>{v=v.trim();const u=new URL(location.href);if(v&&v!=='20261230105056'&&u.searchParams.get('v')!==v){u.searchParams.set('v',v);location.replace(u)}}).catch(()=>{})</script>
+<script>fetch('version.txt?'+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(v=>{v=v.trim();const u=new URL(location.href);if(v&&v!=='20261230192532'&&u.searchParams.get('v')!==v){u.searchParams.set('v',v);location.replace(u)}}).catch(()=>{})</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="screen-orientation" content="landscape">
 <title>Coal &amp; Cannon (prototype D)</title>
@@ -13,7 +13,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<script src="strings.js?v=20261230105056"></script>
+<script src="strings.js?v=20261230192532"></script>
 <script>
 // ===================== CONSTANTS (all tunable numbers) =====================
 const C = {
@@ -1586,14 +1586,22 @@ function draw() {
   if (!LITE) { const n = 256, sc = 2, ox = ((-S.x * C.ZOOM) % (n * sc) + n * sc) % (n * sc), oy = ((-S.y * C.ZOOM) % (n * sc) + n * sc) % (n * sc);   // painted swell, fixed to the sea (no parallax: layers sliding apart made a player sick)
     ctx.save(); ctx.translate(Math.round(ox) - n * sc, Math.round(oy) - n * sc);
     ctx.fillStyle = seaPat(); ctx.fillRect(0, 0, W + 2 * n * sc, H + 2 * n * sc); ctx.restore(); }
-  // wave marks are painted on the sea and never move by themselves: bobbing marks and spray flying over the screen caused nausea
-  ctx.strokeStyle = 'rgba(255,255,255,' + (0.06 + 0.02 * sf.amp) + ')'; ctx.lineWidth = 1.2;
-  const rise = 4 * Math.min(sf.amp, 1.5), wl = 7 * (0.7 + Math.min(sf.amp, 1.5) * 0.4);
+  // whitecaps that live in place: each cell breathes on its own clock. Nothing travels across the screen (that caused nausea)
+  const k = Math.min(sf.amp, 1.5) / 1.5, sz = 0.6 + 0.4 * k;
   const step = 64, wox = W / 2 - S.x * C.ZOOM, woy = H / 2 - S.y * C.ZOOM, x0 = Math.floor(-wox / step) - 1, y0 = Math.floor(-woy / step) - 1;
+  const rn = (i, j, n) => { const v = Math.sin(i * 127.1 + j * 311.7 + n * 74.7) * 43758.5453; return v - Math.floor(v); };
+  const arc = (ax, ay, l, h, al, lw) => { ctx.strokeStyle = 'rgba(235,245,250,' + al.toFixed(3) + ')'; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(ax - l, ay); ctx.quadraticCurveTo(ax, ay - h, ax + l, ay); ctx.stroke(); };
+  ctx.lineCap = 'round';
   for (let i = x0; i < x0 + W / step + 3; i++) for (let j = y0; j < y0 + H / step + 3; j++) {
-    const wx = i * step + ((j % 2) * step / 2) + wox, wy = j * step + woy;
-    ctx.beginPath(); ctx.moveTo(wx - wl, wy); ctx.quadraticCurveTo(wx, wy - rise, wx + wl, wy); ctx.stroke();
+    const wx = i * step + (j & 1) * step / 2 + wox + (rn(i, j, 1) - 0.5) * 20, wy = j * step + woy + (rn(i, j, 2) - 0.5) * 20;
+    arc(wx, wy, 11 * sz, 6 * sz, 0.07 + 0.09 * k, 1.5);
+    if (rn(i, j, 5) < 1 - 0.65 * k) continue;
+    const sn = Math.sin(Math.PI * ((S.t / (3.5 + rn(i, j, 3) * 2.5) + rn(i, j, 4)) % 1)), al = sn * sn;
+    arc(wx, wy - 3, (4 + 8 * sn) * sz, 4 * sn * sz, 0.75 * al, 2.5 * sz);
+    ctx.fillStyle = 'rgba(235,245,250,' + (0.45 * al).toFixed(3) + ')';
+    for (let n = 0; n < 4; n++) ctx.fillRect(wx + (-8 + n * 5 + rn(i, j, 6 + n) * 3) * sz, wy - 8 + rn(j, i, n) * 4, 1.5, 1.5);
   }
+  ctx.lineCap = 'butt';
   landLayer(sx, sy);
   ctx.save(); world(sx, sy);
   S.wake.forEach(w => { ctx.fillStyle = 'rgba(230,245,245,' + (0.35 * (1 - w.a / 2.5)) + ')'; ctx.beginPath(); ctx.arc(w.x, w.y, (3 + w.a * 5) / C.ZOOM * 0.6, 0, 7); ctx.fill(); });
