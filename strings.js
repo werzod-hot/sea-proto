@@ -4,7 +4,7 @@
 const LANGS = {
   en: {
     name: 'English', lang: 'Language',
-    title: 'TRIESTE, 1869\nYou own a small coastal steamer and ƒ {0}orins.\nBuy cheap in one port, sell dear in the other. Coal costs money: the faster you run, the more you burn.\n\nLeft corner: spin the telegraph drum. Set it and leave it.\nRight corner: the wheel stays where you leave it. Double tap: midships.\n\nTap to go to the market',
+    title: 'TRIESTE, 1866\nYou own a small coastal steamer and ƒ {0}orins.\nBuy cheap in one port, sell dear in the other. Coal costs money: the faster you run, the more you burn.\n\nLeft corner: spin the telegraph drum. Set it and leave it.\nRight corner: the wheel stays where you leave it. Double tap: midships.\n\nTap to go to the market',
     wrecked: 'WRECKED\nShe is holed on the rocks. The cargo is lost.\nVoyages made: {0}. Purse: ƒ {1}.\n\nTap to start again',
     rotate: 'Turn your phone sideways',
     notch: ['FULL ASTERN', 'HALF ASTERN', 'STOP', 'SLOW AHEAD', 'HALF AHEAD', 'FULL AHEAD'],
@@ -24,7 +24,7 @@ const LANGS = {
   },
   ru: {
     name: 'Русский', lang: 'Язык',
-    title: 'ТРИЕСТ, 1869\nУ тебя небольшой каботажный пароход и {0} флоринов.\nПокупай дёшево в одном порту, продавай дорого в другом. Уголь стоит денег: чем быстрее идёшь, тем больше сжигаешь.\n\nЛевый угол: крути барабан телеграфа. Поставил и оставил.\nПравый угол: штурвал остаётся там, где ты его оставил. Двойное касание: прямо руль.\n\nКоснись, чтобы пойти на рынок',
+    title: 'ТРИЕСТ, 1866\nУ тебя небольшой каботажный пароход и {0} флоринов.\nПокупай дёшево в одном порту, продавай дорого в другом. Уголь стоит денег: чем быстрее идёшь, тем больше сжигаешь.\n\nЛевый угол: крути барабан телеграфа. Поставил и оставил.\nПравый угол: штурвал остаётся там, где ты его оставил. Двойное касание: прямо руль.\n\nКоснись, чтобы пойти на рынок',
     wrecked: 'КРУШЕНИЕ\nПробоина на камнях. Груз потерян.\nРейсов: {0}. Кошелёк: ƒ {1}.\n\nКоснись, чтобы начать заново',
     rotate: 'Поверни телефон горизонтально',
     notch: ['ПОЛНЫЙ НАЗАД', 'СРЕДНИЙ НАЗАД', 'СТОП', 'МАЛЫЙ ВПЕРЁД', 'СРЕДНИЙ ВПЕРЁД', 'ПОЛНЫЙ ВПЕРЁД'],
@@ -44,7 +44,7 @@ const LANGS = {
   },
   de: {
     name: 'Deutsch', lang: 'Sprache',
-    title: 'TRIESTE, 1869\nDir gehören ein kleiner Küstendampfer und {0} Gulden.\nKauf billig im einen Hafen, verkauf teuer im anderen. Kohle kostet Geld: Je schneller du fährst, desto mehr verfeuerst du.\n\nLinke Ecke: Dreh die Telegrafentrommel. Einstellen und lassen.\nRechte Ecke: Das Steuerrad bleibt, wo du es lässt. Doppeltippen: Ruder mittschiffs.\n\nTippen, um zum Markt zu gehen',
+    title: 'TRIESTE, 1866\nDir gehören ein kleiner Küstendampfer und {0} Gulden.\nKauf billig im einen Hafen, verkauf teuer im anderen. Kohle kostet Geld: Je schneller du fährst, desto mehr verfeuerst du.\n\nLinke Ecke: Dreh die Telegrafentrommel. Einstellen und lassen.\nRechte Ecke: Das Steuerrad bleibt, wo du es lässt. Doppeltippen: Ruder mittschiffs.\n\nTippen, um zum Markt zu gehen',
     wrecked: 'GESTRANDET\nLeck an den Felsen. Die Ladung ist verloren.\nFahrten: {0}. Kasse: ƒ {1}.\n\nTippen für einen Neubeginn',
     rotate: 'Dreh dein Telefon quer',
     notch: ['VOLLE KRAFT ZURÜCK', 'HALBE KRAFT ZURÜCK', 'STOPP', 'LANGSAME FAHRT VORAUS', 'HALBE FAHRT VORAUS', 'VOLLE FAHRT VORAUS'],
@@ -64,7 +64,7 @@ const LANGS = {
   },
   zh: {
     name: '简体中文', lang: '语言',
-    title: '的里雅斯特，1869\n你拥有一艘小型沿海蒸汽船和 {0} 弗罗林。\n在一个港口低价买入，在另一个港口高价卖出。煤要花钱：开得越快，烧得越多。\n\n左下角：转动车钟鼓。设好就放手。\n右下角：舵轮停在你松手的位置。双击：正舵。\n\n点击前往市场',
+    title: '的里雅斯特，1866\n你拥有一艘小型沿海蒸汽船和 {0} 弗罗林。\n在一个港口低价买入，在另一个港口高价卖出。煤要花钱：开得越快，烧得越多。\n\n左下角：转动车钟鼓。设好就放手。\n右下角：舵轮停在你松手的位置。双击：正舵。\n\n点击前往市场',
     wrecked: '船只失事\n船在礁石上撞出破洞，货物全部损失。\n航次：{0}。钱袋：ƒ {1}。\n\n点击重新开始',
     rotate: '请横置手机',
     notch: ['全速后退', '半速后退', '停车', '微速前进', '半速前进', '全速前进'],
@@ -84,7 +84,7 @@ const LANGS = {
   },
   es: {
     name: 'Español', lang: 'Idioma',
-    title: 'TRIESTE, 1869\nTienes un pequeño vapor de cabotaje y ƒ {0}orines.\nCompra barato en un puerto y vende caro en el otro. El carbón cuesta dinero: cuanto más rápido vas, más quemas.\n\nEsquina izquierda: gira el tambor del telégrafo. Ajústalo y déjalo.\nEsquina derecha: el timón se queda donde lo dejas. Doble toque: timón a la vía.\n\nToca para ir al mercado',
+    title: 'TRIESTE, 1866\nTienes un pequeño vapor de cabotaje y ƒ {0}orines.\nCompra barato en un puerto y vende caro en el otro. El carbón cuesta dinero: cuanto más rápido vas, más quemas.\n\nEsquina izquierda: gira el tambor del telégrafo. Ajústalo y déjalo.\nEsquina derecha: el timón se queda donde lo dejas. Doble toque: timón a la vía.\n\nToca para ir al mercado',
     wrecked: 'NAUFRAGIO\nUna vía de agua en las rocas. La carga se ha perdido.\nViajes: {0}. Bolsa: ƒ {1}.\n\nToca para empezar de nuevo',
     rotate: 'Gira el teléfono en horizontal',
     notch: ['ATRÁS TODA', 'ATRÁS MEDIA', 'PARAR', 'AVANTE POCA', 'AVANTE MEDIA', 'AVANTE TODA'],
@@ -104,7 +104,7 @@ const LANGS = {
   },
   pt: {
     name: 'Português', lang: 'Idioma',
-    title: 'TRIESTE, 1869\nVocê tem um pequeno vapor de cabotagem e ƒ {0}orins.\nCompre barato em um porto e venda caro no outro. Carvão custa dinheiro: quanto mais rápido, mais você queima.\n\nCanto esquerdo: gire o tambor do telégrafo. Ajuste e deixe.\nCanto direito: o leme fica onde você deixar. Toque duplo: leme a meio.\n\nToque para ir ao mercado',
+    title: 'TRIESTE, 1866\nVocê tem um pequeno vapor de cabotagem e ƒ {0}orins.\nCompre barato em um porto e venda caro no outro. Carvão custa dinheiro: quanto mais rápido, mais você queima.\n\nCanto esquerdo: gire o tambor do telégrafo. Ajuste e deixe.\nCanto direito: o leme fica onde você deixar. Toque duplo: leme a meio.\n\nToque para ir ao mercado',
     wrecked: 'NAUFRÁGIO\nO casco abriu nas pedras. A carga se perdeu.\nViagens: {0}. Bolsa: ƒ {1}.\n\nToque para recomeçar',
     rotate: 'Vire o celular na horizontal',
     notch: ['TODA FORÇA A RÉ', 'MEIA FORÇA A RÉ', 'PARAR', 'DEVAGAR AVANTE', 'MEIA FORÇA AVANTE', 'TODA FORÇA AVANTE'],
@@ -124,7 +124,7 @@ const LANGS = {
   },
   fr: {
     name: 'Français', lang: 'Langue',
-    title: 'TRIESTE, 1869\nVous possédez un petit vapeur de cabotage et ƒ {0}orins.\nAchetez bon marché dans un port, revendez cher dans l\'autre. Le charbon coûte de l\'argent : plus vous allez vite, plus vous en brûlez.\n\nCoin gauche : tournez le tambour du transmetteur d\'ordres. Réglez et laissez.\nCoin droit : la barre reste là où vous la laissez. Double appui : barre droite.\n\nTouchez pour aller au marché',
+    title: 'TRIESTE, 1866\nVous possédez un petit vapeur de cabotage et ƒ {0}orins.\nAchetez bon marché dans un port, revendez cher dans l\'autre. Le charbon coûte de l\'argent : plus vous allez vite, plus vous en brûlez.\n\nCoin gauche : tournez le tambour du transmetteur d\'ordres. Réglez et laissez.\nCoin droit : la barre reste là où vous la laissez. Double appui : barre droite.\n\nTouchez pour aller au marché',
     wrecked: 'NAUFRAGE\nLa coque est éventrée sur les rochers. La cargaison est perdue.\nVoyages : {0}. Bourse : ƒ {1}.\n\nTouchez pour recommencer',
     rotate: 'Tournez votre téléphone à l\'horizontale',
     notch: ['EN ARRIÈRE TOUTE', 'EN ARRIÈRE DEMI', 'STOP', 'EN AVANT LENTE', 'EN AVANT DEMI', 'EN AVANT TOUTE'],
@@ -144,7 +144,7 @@ const LANGS = {
   },
   ja: {
     name: '日本語', lang: '言語',
-    title: 'トリエステ、1869年\nあなたは小さな沿岸汽船と {0} フローリンを持っている。\nある港で安く買い、別の港で高く売ろう。石炭はお金がかかる。速く走るほど多く燃える。\n\n左下：テレグラフのドラムを回す。合わせたら手を離す。\n右下：舵輪は離した位置のまま。ダブルタップ：舵中央。\n\nタップして市場へ',
+    title: 'トリエステ、1866年\nあなたは小さな沿岸汽船と {0} フローリンを持っている。\nある港で安く買い、別の港で高く売ろう。石炭はお金がかかる。速く走るほど多く燃える。\n\n左下：テレグラフのドラムを回す。合わせたら手を離す。\n右下：舵輪は離した位置のまま。ダブルタップ：舵中央。\n\nタップして市場へ',
     wrecked: '難破\n岩で船体に穴が開いた。積荷は失われた。\n航海数：{0}。財布：ƒ {1}。\n\nタップして最初から',
     rotate: 'スマホを横向きにしてください',
     notch: ['全速後進', '半速後進', '停止', '微速前進', '半速前進', '全速前進'],
@@ -164,7 +164,7 @@ const LANGS = {
   },
   ko: {
     name: '한국어', lang: '언어',
-    title: '트리에스테, 1869\n당신에게는 작은 연안 증기선과 {0} 플로린이 있다.\n한 항구에서 싸게 사서 다른 항구에서 비싸게 팔자. 석탄은 돈이 든다. 빨리 달릴수록 더 많이 태운다.\n\n왼쪽 모서리: 텔레그래프 드럼을 돌린다. 맞추고 놓으면 된다.\n오른쪽 모서리: 타륜은 놓은 자리에 그대로 있다. 두 번 탭: 키 중앙.\n\n탭하여 시장으로',
+    title: '트리에스테, 1866\n당신에게는 작은 연안 증기선과 {0} 플로린이 있다.\n한 항구에서 싸게 사서 다른 항구에서 비싸게 팔자. 석탄은 돈이 든다. 빨리 달릴수록 더 많이 태운다.\n\n왼쪽 모서리: 텔레그래프 드럼을 돌린다. 맞추고 놓으면 된다.\n오른쪽 모서리: 타륜은 놓은 자리에 그대로 있다. 두 번 탭: 키 중앙.\n\n탭하여 시장으로',
     wrecked: '난파\n바위에 선체가 뚫렸다. 화물을 잃었다.\n항해 횟수: {0}. 지갑: ƒ {1}.\n\n탭하여 다시 시작',
     rotate: '휴대폰을 가로로 돌려 주세요',
     notch: ['전속 후진', '반속 후진', '정지', '미속 전진', '반속 전진', '전속 전진'],
@@ -184,7 +184,7 @@ const LANGS = {
   },
   tr: {
     name: 'Türkçe', lang: 'Dil',
-    title: 'TRIESTE, 1869\nKüçük bir kıyı buharlısının ve ƒ {0}orinin sahibisin.\nBir limanda ucuza al, diğerinde pahalıya sat. Kömür paraya mal olur: ne kadar hızlı gidersen o kadar çok yakarsın.\n\nSol köşe: telgraf tamburunu çevir. Ayarla ve bırak.\nSağ köşe: dümen bıraktığın yerde kalır. Çift dokunuş: dümen orta.\n\nPazara gitmek için dokun',
+    title: 'TRIESTE, 1866\nKüçük bir kıyı buharlısının ve ƒ {0}orinin sahibisin.\nBir limanda ucuza al, diğerinde pahalıya sat. Kömür paraya mal olur: ne kadar hızlı gidersen o kadar çok yakarsın.\n\nSol köşe: telgraf tamburunu çevir. Ayarla ve bırak.\nSağ köşe: dümen bıraktığın yerde kalır. Çift dokunuş: dümen orta.\n\nPazara gitmek için dokun',
     wrecked: 'BATTI\nGemi kayalarda delindi. Yük kayboldu.\nSefer sayısı: {0}. Kese: ƒ {1}.\n\nYeniden başlamak için dokun',
     rotate: 'Telefonunu yatay çevir',
     notch: ['TAM YOL GERİ', 'YARIM YOL GERİ', 'STOP', 'YAVAŞ İLERİ', 'YARIM YOL İLERİ', 'TAM YOL İLERİ'],
@@ -204,7 +204,7 @@ const LANGS = {
   },
   pl: {
     name: 'Polski', lang: 'Język',
-    title: 'TRIEST, 1869\nMasz mały parowiec przybrzeżny i ƒ {0}orenów.\nKupuj tanio w jednym porcie, sprzedawaj drogo w drugim. Węgiel kosztuje: im szybciej płyniesz, tym więcej spalasz.\n\nLewy róg: kręć bębnem telegrafu. Ustaw i zostaw.\nPrawy róg: koło sterowe zostaje tam, gdzie je zostawisz. Podwójne dotknięcie: ster prosto.\n\nDotknij, aby iść na targ',
+    title: 'TRIEST, 1866\nMasz mały parowiec przybrzeżny i ƒ {0}orenów.\nKupuj tanio w jednym porcie, sprzedawaj drogo w drugim. Węgiel kosztuje: im szybciej płyniesz, tym więcej spalasz.\n\nLewy róg: kręć bębnem telegrafu. Ustaw i zostaw.\nPrawy róg: koło sterowe zostaje tam, gdzie je zostawisz. Podwójne dotknięcie: ster prosto.\n\nDotknij, aby iść na targ',
     wrecked: 'KATASTROFA\nKadłub przebity na skałach. Ładunek stracony.\nRejsy: {0}. Sakiewka: ƒ {1}.\n\nDotknij, aby zacząć od nowa',
     rotate: 'Obróć telefon poziomo',
     notch: ['CAŁA WSTECZ', 'PÓŁ WSTECZ', 'STOP', 'WOLNO NAPRZÓD', 'PÓŁ NAPRZÓD', 'CAŁA NAPRZÓD'],
@@ -224,7 +224,7 @@ const LANGS = {
   },
   it: {
     name: 'Italiano', lang: 'Lingua',
-    title: 'TRIESTE, 1869\nPossiedi un piccolo piroscafo costiero e {0} fiorini.\nCompra a poco in un porto, vendi caro nell\'altro. Il carbone costa: più vai veloce, più ne bruci.\n\nAngolo sinistro: gira il tamburo del telegrafo. Imposta e lascia.\nAngolo destro: il timone resta dove lo lasci. Doppio tocco: timone al centro.\n\nTocca per andare al mercato',
+    title: 'TRIESTE, 1866\nPossiedi un piccolo piroscafo costiero e {0} fiorini.\nCompra a poco in un porto, vendi caro nell\'altro. Il carbone costa: più vai veloce, più ne bruci.\n\nAngolo sinistro: gira il tamburo del telegrafo. Imposta e lascia.\nAngolo destro: il timone resta dove lo lasci. Doppio tocco: timone al centro.\n\nTocca per andare al mercato',
     wrecked: 'NAUFRAGIO\nLo scafo si è squarciato sugli scogli. Il carico è perduto.\nViaggi: {0}. Borsa: ƒ {1}.\n\nTocca per ricominciare',
     rotate: 'Ruota il telefono in orizzontale',
     notch: ['INDIETRO TUTTA', 'INDIETRO MEZZA', 'STOP', 'AVANTI ADAGIO', 'AVANTI MEZZA', 'AVANTI TUTTA'],

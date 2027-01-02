@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>fetch('version.txt?'+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(v=>{v=v.trim();const u=new URL(location.href);if(v&&v!=='20261230192532'&&u.searchParams.get('v')!==v){u.searchParams.set('v',v);location.replace(u)}}).catch(()=>{})</script>
+<script>fetch('version.txt?'+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(v=>{v=v.trim();const u=new URL(location.href);if(v&&v!=='20270102172502'&&u.searchParams.get('v')!==v){u.searchParams.set('v',v);location.replace(u)}}).catch(()=>{})</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="screen-orientation" content="landscape">
 <title>Coal &amp; Cannon (prototype D)</title>
@@ -13,7 +13,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<script src="strings.js?v=20261230192532"></script>
+<script src="strings.js?v=20270102172502"></script>
 <script>
 // ===================== CONSTANTS (all tunable numbers) =====================
 const C = {
@@ -1223,7 +1223,7 @@ function portExtras(px, fy, room) {   // footer buttons in port: crew, daily run
 
 
 // ===================== ONLINE (server/D_sea): daily table and the month's pirate counter. The game plays without it =====================
-const API = { URL: 'https://sea-d-api.werzod-sea.workers.dev', ON: location.hostname === 'werzod-hot.github.io' || QS.has('api') };   // local copies stay off the live table unless ?api=1
+const API = { URL: 'https://sea-d-api.werzod-sea.workers.dev', ON: location.hostname === 'werzod-hot.github.io' || !!window.Capacitor || QS.has('api') };   // local copies stay off the live table unless ?api=1
 function stored(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 function nick() { return stored('seaD.nick') || 'Captain'; }
