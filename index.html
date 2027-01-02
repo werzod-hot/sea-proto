@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>fetch('version.txt?'+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(v=>{v=v.trim();const u=new URL(location.href);if(v&&v!=='20270102172502'&&u.searchParams.get('v')!==v){u.searchParams.set('v',v);location.replace(u)}}).catch(()=>{})</script>
+<script>fetch('version.txt?'+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(v=>{v=v.trim();const u=new URL(location.href);if(v&&v!=='20270102212758'&&u.searchParams.get('v')!==v){u.searchParams.set('v',v);location.replace(u)}}).catch(()=>{})</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="screen-orientation" content="landscape">
 <title>Coal &amp; Cannon (prototype D)</title>
@@ -13,7 +13,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<script src="strings.js?v=20270102172502"></script>
+<script src="strings.js?v=20270102212758"></script>
 <script>
 // ===================== CONSTANTS (all tunable numbers) =====================
 const C = {
@@ -204,7 +204,7 @@ function sellPrice(g) { return Math.round(S.price[g] * (1 - C.SPREAD)); }
 function holdUsed() { return GOODS.reduce((a, g) => a + S.hold[g.id], 0); }
 function enterPort(name, first, towed) {
   const m = MARKETS[name];
-  S.port = name; S.state = 'port'; S.press = null;
+  S.port = name; S.state = 'port'; S.press = null; S.gain = 0; S.gainAdUsed = false; S.repairAdUsed = false;
   GOODS.forEach(g => S.price[g.id] = m.prices[g.id] * rnd(1 - C.PRICE_DRIFT, 1 + C.PRICE_DRIFT));
   S.coalPrice = m.coal;
   GOODS.forEach(g => S.seen[name][g.id] = sellPrice(g.id)); S.seen[name].coal = m.coal;
@@ -232,7 +232,8 @@ function buy(g) {
 }
 function sell(g) {
   if (S.hold[g] <= 0) return false;
-  S.paid[g] -= S.paid[g] / S.hold[g];
+  const cost = S.paid[g] / S.hold[g];
+  S.paid[g] -= cost; S.gain += sellPrice(g) - cost;
   S.money += sellPrice(g); S.hold[g]--; S.price[g] *= 1 - impact(); return true;
 }
 function buyCoal() {
@@ -248,7 +249,7 @@ function repair() {
 function castOff() {
   dest = PORTS.find(p => p.name === (S.destName || otherPort(S.port)));
   S.state = 'sail'; S.press = null; S.msgsDone = new Set(); S.passed = new Set(); S.voyT = 0; S.pirateMet = false; E = null;
-  Object.assign(S, { boost: 0, boostUsed: false, dumped: false, smokeUsed: false, holesIn: 0, crewLost: 0 });
+  Object.assign(S, { boost: 0, boostUsed: false, dumped: false, smokeUsed: false, coalAdUsed: false, prizeAd: 0, holesIn: 0, crewLost: 0 });
   addLog(t('castOff', S.port, dest.name)); whistle();
   return true;
 }
@@ -331,6 +332,7 @@ const ptrs = new Map();
 const keys = {};
 function speakerXY() { return [W - 24, 22]; }
 cv.addEventListener('pointerdown', e => {
+  if (AD.busy) return;
   audio();
   const [spx, spy] = speakerXY();
   if (Math.hypot(e.clientX - spx, e.clientY - spy) < 22) { setMuted(!muted); return; }
@@ -338,7 +340,7 @@ cv.addEventListener('pointerdown', e => {
   if (devGlobalHit(e.clientX, e.clientY)) { click(); openDev(); return; }
   if (S.state === 'lang' || S.state === 'title') { const b = hitBtn(e.clientX, e.clientY); if (b) { click(); b.act(); return; } if (S.state === 'lang') return; }
   if (S.state === 'pause') { S.state = 'sail'; return; }
-  if (S.state === 'wrecked') { tow(); return; }
+  if (S.state === 'wrecked') { const b = hitBtn(e.clientX, e.clientY); if (b) { click(); b.act(); return; } tow(); return; }
   if (S.state === 'title') { startGame(); return; }
   if (S.state === 'crew' || S.state === 'card' || S.state === 'dev' || S.state === 'yard' || S.state === 'jobs' || S.state === 'board') { const b = hitBtn(e.clientX, e.clientY); if (b) { click(); b.act(); } return; }
   if (S.state === 'poster') { S.state = 'port'; return; }
@@ -387,6 +389,7 @@ cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 function gesture() { audio(); fullscreen(); }
 cv.addEventListener('pointerup', gesture); addEventListener('touchend', gesture, { passive: true }); addEventListener('click', gesture);
 addEventListener('keydown', e => {
+  if (AD.busy) return;
   keys[e.key] = true; audio();
   if (S.state === 'lang') return;
   if (e.key === 'p' || e.key === 'Escape') { if (S.state === 'pause') S.state = 'sail'; else pauseGame(); return; }
@@ -410,7 +413,7 @@ addEventListener('keyup', e => { keys[e.key] = false; });
 
 // ===================== UPDATE =====================
 function update(dtReal) {
-  if (S.state !== 'sail') return;
+  if (S.state !== 'sail' || AD.busy) return;
   // holding FIRE with the gun loaded slows time, up to SLOW_MAX real seconds
   const aim = aiming() && gunReady();
   S.slowFor = aim ? S.slowFor + dtReal : 0;
@@ -749,7 +752,7 @@ function board() {
   let n = 0; while (n < C.PRIZE_CARGO && holdUsed() < holdCap()) { S.hold[GOODS[Math.floor(Math.random() * GOODS.length)].id]++; n++; }
   S.money += money;
   addLog(t('boarded', money, n), true); bell(); whistle(); vibrate([30, 30, 30, 30, 80]);
-  floatTxt(E.x, E.y - 100, '+ƒ ' + money, '#f2d27a', 2); pirateBeaten('boarded'); E = null;
+  floatTxt(E.x, E.y - 100, '+ƒ ' + money, '#f2d27a', 2); pirateBeaten('boarded'); S.prizeAd += money; E = null;
 }
 // ---- effects (world px; sizes in screen px)
 function chips(x, y, n) { for (let i = 0; i < n; i++) { const a = rnd(0, 6.28), sp = rnd(150, 500); S.fx.push({ k: 'chip', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, a: 0, life: rnd(0.5, 1.1), r: rnd(3, 7), rot: rnd(0, 6) }); } }
@@ -999,7 +1002,7 @@ function saveGame() {
 function loadSave() { try { return JSON.parse(localStorage.getItem(R_.SAVE_KEY) || 'null'); } catch (e) { return null; } }
 function retentionInit() {   // called from reset()
   Object.assign(S, { cls: 0, roster: [], ship: pick(SHIPS), fallen: [], stats: { sunk: 0, boarded: 0, escaped: 0 }, dailyDone: '', bountyDone: '', seasonSeen: -1, unlocked: false,
-    job: null, daily: null, boost: 0, boostUsed: false, dumped: false, smokeUsed: false, bounty: null, holesIn: 0, crewLost: 0, card: null });
+    job: null, daily: null, boost: 0, boostUsed: false, dumped: false, smokeUsed: false, coalAdUsed: false, prizeAd: 0, gain: 0, gainAdUsed: false, repairAdUsed: false, bounty: null, holesIn: 0, crewLost: 0, card: null });
   fillRoster(false);
 }
 function startGame() {   // the first tap on the title: continue the saved game or start a new one
@@ -1067,13 +1070,54 @@ function dumpCargo() {
   while (k > 0) { const g = GOODS.find(g => S.hold[g.id] > 0); S.paid[g.id] -= S.paid[g.id] / S.hold[g.id]; S.hold[g.id]--; k--; }
   S.dumped = true; addLog(t('dumpLog', out), true); splash(S.x, S.y, false); return true;
 }
-// ---- ads: one place to plug a real SDK in (CrazyGames, Poki, AdMob...). Now a stub that always "plays" the ad.
+// ---- ads: one place for the SDK. In the Android app it is AdMob; in a browser it stays a stub that always "plays" the ad.
+// window.AD_TEST is false only in the Play bundle (set by the build workflow); everywhere else Google's test ads are requested.
+const AD_UNIT = 'ca-app-pub-1334551471074166/6945727733';   // "Rewarded smoke" (docs/admob_ids.md)
+const AD_TEST = window.AD_TEST !== false;
+const ADMOB = (() => { try { const K = window.Capacitor; return K && K.isNativePlatform && K.isNativePlatform() && K.Plugins && K.Plugins.AdMob || null; } catch (e) { return null; } })();
 const AD = {
-  showRewarded(onDone) { onDone(true); }   // replace with the portal SDK call; call onDone(true) only if the ad finished
+  busy: false, ready: false, loaded: false, loading: false, privacy: false, job: null, err: '', note: null,
+  init() {
+    if (!ADMOB) return;
+    ADMOB.addListener('onRewardedVideoAdReward', () => { if (AD.job) AD.job.rewarded = true; });
+    ADMOB.addListener('onRewardedVideoAdShowed', () => { if (AD.job) clearTimeout(AD.job.timer); });   // no timeout while the ad is on screen
+    ADMOB.addListener('onRewardedVideoAdDismissed', () => { if (AD.job) AD.job.finish(AD.job.rewarded); });
+    ADMOB.addListener('onRewardedVideoAdFailedToShow', e => { AD.fail('show', e); if (AD.job) AD.job.finish(false); });
+    // consent first (the EEA / UK form comes from AdMob Privacy & messaging), then start the SDK
+    ADMOB.requestConsentInfo({}).then(info => {
+      AD.privacy = info.privacyOptionsRequirementStatus === 'REQUIRED';
+      if (info.status === 'REQUIRED' && info.isConsentFormAvailable) return ADMOB.showConsentForm().then(i2 => { AD.privacy = AD.privacy || (i2 && i2.privacyOptionsRequirementStatus === 'REQUIRED'); });
+    }).catch(e => AD.fail('consent', e)).then(() => ADMOB.initialize({ initializeForTesting: AD_TEST })).then(() => { AD.ready = true; AD.load(); }).catch(e => AD.fail('init', e));
+  },
+  fail(stage, e) { AD.err = stage + ': ' + ((e && (e.code !== undefined ? e.code + ' ' : '') + (e.message || '')) || '?') + (navigator.onLine === false ? ' (offline)' : ''); console.log('ad ' + AD.err); },
+  // one ad is always fetched in advance, so a tap never waits for the network; a failed fetch is retried
+  load() {
+    if (!ADMOB || !AD.ready || AD.loaded || AD.loading) return;
+    AD.loading = true; clearTimeout(AD.retry);
+    ADMOB.prepareRewardVideoAd({ adId: AD_UNIT, isTesting: AD_TEST })
+      .then(() => { AD.loaded = true; AD.loading = false; AD.err = ''; })
+      .catch(e => { AD.loading = false; AD.fail('load', e); AD.retry = setTimeout(() => AD.load(), 30000); });
+  },
+  say(text) { AD.note = { text, until: performance.now() + (AD_TEST ? 8000 : 3000) }; },
+  noAd() { AD.say(t('smokeNoAd') + (AD_TEST && ADMOB ? ' [' + (AD.err || (AD.loading ? 'loading' : 'not started')) + ']' : '')); },
+  privacyOpen() { if (ADMOB && AD.privacy) ADMOB.showPrivacyOptionsForm().catch(() => {}); },
+  // onDone() runs only if the ad was watched to the reward; the game stands still meanwhile
+  showRewarded(onDone) {
+    if (!ADMOB) { onDone(); return; }
+    if (AD.busy) return;
+    if (!AD.loaded) { AD.noAd(); AD.load(); return; }
+    AD.busy = true; AD.loaded = false; ptrs.clear(); S.press = null; if (AC) AC.suspend().catch(() => {});
+    const job = { rewarded: false };
+    job.finish = ok => { if (AD.job !== job) return; clearTimeout(job.timer); AD.job = null; AD.busy = false; if (AC) AC.resume().catch(() => {}); if (ok) onDone(); AD.load(); };
+    job.timer = setTimeout(() => { AD.fail('show', { message: 'timeout' }); AD.noAd(); job.finish(false); }, 8000);
+    AD.job = job;
+    ADMOB.showRewardVideoAd().then(() => { job.rewarded = true; })
+      .catch(e => { if (!job.rewarded) { AD.fail('show', e); AD.noAd(); job.finish(false); } });
+  }
 };
 function smokeAd() {
   if (S.smokeUsed || !E) return false;
-  AD.showRewarded(ok => { if (ok) smokeAdGranted(); });
+  AD.showRewarded(smokeAdGranted);
   return true;
 }
 function smokeAdGranted() {
@@ -1081,6 +1125,55 @@ function smokeAdGranted() {
   S.smokeUsed = true;
   for (let i = 0; i < 40; i++) S.fx.push({ k: 'smoke', x: S.x + rnd(-120, 120), y: S.y + rnd(-120, 120), vx: rnd(-30, 30), vy: rnd(-30, 30), a: 0, life: rnd(2.5, 4), r: rnd(14, 24) });
   addLog(t('smokeLog'), true); S.stats.escaped++; E = null; return true;
+}
+// ---- rewarded offers: each is the player's own choice and pays once
+const AD_COAL = 0.4;          // share of the bunker a passing collier hands over, once a voyage
+const AD_SALVAGE = [60, 120]; // ƒ of flotsam off a sunk pirate (a boarded one offers his prize money again)
+const AD_MIN_PROFIT = 10;     // ƒ: smaller gains are not worth a button
+const AD_REPAIR_AT = 70;      // hull %: below this the yard offers a free patch, once a visit
+const AD_REPAIR = 30;         // hull % that free patch gives back
+function adGain(n) { S.money += n; AD.say('+ƒ ' + n); saveGame(); }
+function adCoalQty() { return Math.round(coalMax() * AD_COAL); }
+function adCoal() {
+  if (S.coalAdUsed || S.coal > 0) return false;
+  AD.showRewarded(() => { S.coalAdUsed = true; S.coal = Math.min(coalMax(), S.coal + adCoalQty()); S.msgsDone = new Set(); }); return true;
+}
+function adPrize() {
+  const n = S.prizeAd; if (!n) return false;
+  AD.showRewarded(() => { S.prizeAd = 0; adGain(n); }); return true;
+}
+function adProfit() {
+  const n = Math.round(S.gain); if (S.gainAdUsed || n < AD_MIN_PROFIT) return false;
+  AD.showRewarded(() => { S.gainAdUsed = true; adGain(n); }); return true;
+}
+function adRepair() {
+  if (S.repairAdUsed || S.hull >= AD_REPAIR_AT) return false;
+  AD.showRewarded(() => { S.repairAdUsed = true; S.hull = Math.min(C.HULL_START, S.hull + AD_REPAIR); saveGame(); }); return true;
+}
+function adRefund() {
+  const l = S.lostInfo; if (!l || !l.cost) return false;
+  AD.showRewarded(() => { const n = l.cost; l.cost = 0; S.money += n; AD.say('+ƒ ' + n); tow(); }); return true;
+}
+function portOffers() {   // [label, action] for the offers open at this quay
+  const o = [], gain = Math.round(S.gain);
+  if (!S.gainAdUsed && gain >= AD_MIN_PROFIT) o.push([t('adProfit', gain), adProfit]);
+  if (S.prizeAd) o.push([t('adPrize', S.prizeAd), adPrize]);
+  if (MARKETS[S.port].repair && !S.repairAdUsed && S.hull < AD_REPAIR_AT) o.push([t('adRepair', AD_REPAIR), adRepair]);
+  return o;
+}
+function seaOffers() {
+  if (S.state !== 'sail') return;
+  const o = [];
+  if (S.coal <= 0 && !S.coalAdUsed) o.push([t('adCoal', adCoalQty()), adCoal]);
+  if (S.prizeAd && !E) o.push([t('adPrize', S.prizeAd), adPrize]);
+  o.forEach(([l, act], i) => btn(W / 2 - 110, 82 + i * 32, 220, 28, l, true, act, false));
+}
+function adNote() {
+  const n = AD.note; if (!n || performance.now() > n.until) return;
+  ctx.save(); ctx.font = '12px Georgia, serif'; ctx.textAlign = 'center';
+  const w = Math.min(W - 20, ctx.measureText(n.text).width + 28);
+  ctx.fillStyle = 'rgba(11,26,36,0.92)'; rrect(W / 2 - w / 2, H - 32, w, 24, 6); ctx.fill();
+  ctx.fillStyle = '#f6ead0'; fitText(n.text, w - 16, 12, ''); ctx.fillText(n.text, W / 2, H - 16); ctx.restore();
 }
 function fleeHud() {
   if (!canFlee()) return;
@@ -1204,6 +1297,7 @@ function pirateBeaten(how) {   // 'sunk' or 'boarded'
   if (S.job && S.job.kind === 'hunt' && !S.daily) { S.job.got++; if (S.job.got >= S.job.n) jobPay(); else addLog(t('jobProg', S.job.got, S.job.n), true); }
   if (API.ON) api('/pirate/sunk', {}).catch(() => {});
   if (S.daily && !S.daily.result) S.daily.result = how;
+  S.prizeAd = (how === 'sunk' ? Math.round(rnd(AD_SALVAGE[0], AD_SALVAGE[1])) : 0) + (E && E.wanted ? R_.BOUNTY_REWARD : 0);
   if (E && E.wanted) { S.money += R_.BOUNTY_REWARD; S.bountyDone = monthKey(); addLog(t('bountyWon', E.wanted, R_.BOUNTY_REWARD), true); floatTxt(E.x, E.y - 160, '+ƒ ' + R_.BOUNTY_REWARD, '#f2d27a', 2); }
 }
 function posterScreen() {
@@ -1638,7 +1732,7 @@ function draw() {
   S.smoke.forEach(s => { const a = 0.45 * (1 - s.a / 3.2) * (0.5 + s.dark * 0.4); ctx.fillStyle = 'rgba(40,40,40,' + a + ')'; ctx.beginPath(); ctx.arc(s.x, s.y, s.r / C.ZOOM * 0.6, 0, 7); ctx.fill(); });
   ctx.restore();
   destArrow(); fxText(sx, sy); slowVignette();
-  gauges(); purse(); speaker(); drumCtl(); ctx.save(); ctx.globalAlpha = C.CTRL_ALPHA; wheelCtl(); ctx.restore(); ctx.globalAlpha = 1; stunHud(); logBook(); combatHud(); fleeHud(); seaLangBtn(); pauseBtn(); helpBtn();
+  gauges(); purse(); speaker(); drumCtl(); ctx.save(); ctx.globalAlpha = C.CTRL_ALPHA; wheelCtl(); ctx.restore(); ctx.globalAlpha = 1; stunHud(); logBook(); combatHud(); fleeHud(); seaOffers(); seaLangBtn(); pauseBtn(); helpBtn();
   if (S.state !== 'sail') overlay();
   devGlobalBtn();
   tutBanner();
@@ -1968,7 +2062,7 @@ function overlay() {
   if (S.state === 'lang') { langScreen(); return; }
   if (S.state === 'title') { paper(t('title', C.START_MONEY), 14); btn(10, 10, 150, 32, L.lang + ': ' + L.name, true, openLang, false); if (loadSave()) btn(10, 48, 150, 32, L.newGameBtn, true, newGame, false); }
   if (S.state === 'pause') paper(t('paused'), 16);
-  if (S.state === 'wrecked') paper(lossText(), 14);
+  if (S.state === 'wrecked') { paper(lossText(), 14); const c = S.lostInfo && S.lostInfo.cost; if (c) btn(W / 2 - 110, H - 44, 220, 32, t('adRefund', c), true, adRefund, false); }
 }
 // language picker: a grid of buttons, each in its own language
 function langScreen() {
@@ -1980,6 +2074,7 @@ function langScreen() {
     btn(x, y, bw, bh, LANGS[code].name, true, () => { if (S.state !== 'lang') return; langCode = setLang(code); S.state = S.langBack || 'title'; S.langBack = null; }, false);
     if (code === langCode) { ctx.strokeStyle = '#f2d27a'; ctx.lineWidth = 2.5; rrect(x - 2, y - 2, bw + 4, bh + 4, 6); ctx.stroke(); }
   });
+  if (AD.privacy) btn(W - 140, H - 34, 130, 26, '⚙ Ad privacy', true, () => { AD.privacyOpen(); return true; }, false);
 }
 // ---- purse and hold, top-left while at sea
 function purse() {
@@ -2126,7 +2221,7 @@ function portScreen() {
   btn(px + pw - 72, py + 33, 56, 22, '🌐 ' + langCode.toUpperCase(), true, openLang, false);
   btn(px + pw - 102, py + 33, 26, 22, '?', true, showHelp, false);
   btn(px + pw - 132, py + 33, 26, 22, '🏆', true, openBoard, false);
-  const rows = GOODS.length + 1 + (m.repair ? 1 : 0), top = py + 72, foot = 50;
+  const rows = GOODS.length + 1 + (m.repair ? 1 : 0), top = py + 72, offers = portOffers(), foot = offers.length ? 82 : 50;
   const rh = Math.min(40, (py + ph - foot - top) / rows), bw = 58, bh = Math.min(30, rh - 6);
   const cx = { name: px + 16, buy: px + pw * 0.30, sell: px + pw * 0.40, seen: px + pw * 0.51, hold: px + pw * 0.60 };
   const sellX = px + pw - 16 - bw * 2 - 8, buyX = px + pw - 16 - bw;
@@ -2163,7 +2258,9 @@ function portScreen() {
     const ry = row(i, L.repair, cost, '-', '', false, Math.round(S.hull) + '%  (' + t('aGo', C.REPAIR_STEP) + ')');
     btn(buyX, ry, bw, bh, L.bMend, S.hull < C.HULL_START && S.money >= cost, repair, true);
   }
-  const fy = py + ph - foot + 8, fw = Math.min(124, pw * 0.2), dw = Math.min(160, pw * 0.26);   // destination picker and cast-off are two separate buttons
+  const fy = py + ph - 50 + 8, fw = Math.min(124, pw * 0.2), dw = Math.min(160, pw * 0.26);   // destination picker and cast-off are two separate buttons
+  const ow = (pw - 32 - 6 * (offers.length - 1)) / offers.length;
+  offers.forEach(([l, act], i) => btn(px + 16 + i * (ow + 6), fy - 32, ow, 28, l, true, act, false));
   portExtras(px, fy, pw - fw - dw - 32 - 12);
   btn(px + pw - 16 - fw - 6 - dw, fy, dw, 34, '⇄ ' + other.toUpperCase() + ' ' + distKm(S.port, other).toFixed(0) + ' km', marketNames().length > 1, nextDest, false);
   btn(px + pw - 16 - fw, fy, fw, 34, L.bCastOnly || t('bCast', '').replace(/[:\s]+$/, ''), true, castOff, false);
@@ -2179,11 +2276,12 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   // hold a BUY or SELL button to keep trading
   if (S.press && S.state === 'port' && now > S.press.next) { if (S.press.b.act()) click(); S.press.next = now + 110; }
-  update(dt); if (S.state === 'sail' || S.state === 'port') tutTick(dt); draw(); requestAnimationFrame(frame);
+  update(dt); if (S.state === 'sail' || S.state === 'port') tutTick(dt); draw(); adNote(); requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+AD.init();
 window.DBG = { get S() { return S; }, C, enterPort, castOff, buy, sell, setLang: c => { langCode = setLang(c); },
-  get E() { return E; }, spawnPirate, saveGame, loadSave, dailyPlan, dailyStart, tow, season, wanted, smokeAd, dumpCargo, boostOn, playerFire, set: o => Object.assign(S, o), setE: o => E && Object.assign(E, o) };
+  get E() { return E; }, spawnPirate, saveGame, loadSave, dailyPlan, dailyStart, tow, season, wanted, smokeAd, dumpCargo, boostOn, playerFire, adPrize, adProfit, adRepair, adCoal, adRefund, AD, set: o => Object.assign(S, o), setE: o => E && Object.assign(E, o) };
 </script>
 </body>
 </html>
